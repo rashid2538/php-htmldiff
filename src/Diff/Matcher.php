@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Suhlma\HtmlDiff\Diff;
+
+use Suhlma\HtmlDiff\MatchBlock;
+use Suhlma\HtmlDiff\Tokenizer\HtmlTokenizer;
+
+final class Matcher
+{
+    public function __construct(
+        private readonly HtmlTokenizer $tokenizer,
+    ) {
+    }
+
+    /**
+     * @param list<string> $oldWords
+     * @param list<string> $newWords
+     *
+     * @return list<MatchBlock>
+     */
+    public function findMatchingBlocks(array $oldWords, array $newWords): array
+    {
+        $wordIndices = $this->indexNewWords($newWords);
+        $matchingBlocks = [];
+
+        /** @var list<array{int, int, int, int}|MatchBlock> $stack */
+        $stack = [[0, count($oldWords), 0, count($newWords)]];
+
+        while ($stack !== []) {
+            $item = array_pop($stack);
+            if ($item instanceof MatchBlock) {
+                $matchingBlocks[] = $item;
+                continue;
+            }
+
+            [$startInOld, $endInOld, $startInNew, $endInNew] = $item;
+            $match = $this->findBestMatch(
+                $oldWords,
+                $wordIndices,
+                $startInOld,
+                $endInOld,
+                $startInNew,
+                $endInNew,
+            );
+
+            if ($match === null) {
+                continue;
+            }
+
+            if ($match->endInOld() < $endInOld && $match->endInNew() < $endInNew) {
+                $stack[] = [$match->endInOld(), $endInOld, $match->endInNew(), $endInNew];
+            }
+
+            $stack[] = $match;
+
+            if ($startInOld < $match->startInOld && $startInNew < $match->startInNew) {
+                $stack[] = [$startInOld, $match->startInOld, $startInNew, $match->startInNew];
+            }
+        }
+
+        return $matchingBlocks;
+    }
+
+    /**
+     * @param list<string> $newWords
+     *
+     * @return array<string, list<int>>
+     */
+    private function indexNewWords(array $newWords): array
+    {
+        $wordIndices = [];
+
+        foreach ($newWords as $index => $word) {
+            $key = $this->normalizeToken($word);
+            $wordIndices[$key][] = $index;
+        }
+
+        return $wordIndices;
+    }
+
+    /**
+     * @param list<string> $oldWords
+     * @param array<string, list<int>> $wordIndices
+     */
+    private function findBestMatch(
+        array $oldWords,
+        array $wordIndices,
+        int $startInOld,
+        int $endInOld,
+        int $startInNew,
+        int $endInNew,
+    ): ?MatchBlock {
+        $bestMatchInOld = $startInOld;
+        $bestMatchInNew = $startInNew;
+        $bestMatchSize = 0;
+        /** @var array<int, int> $matchLengthAt */
+        $matchLengthAt = [];
+
+        for ($indexInOld = $startInOld; $indexInOld < $endInOld; $indexInOld++) {
+            /** @var array<int, int> $newMatchLengthAt */
+            $newMatchLengthAt = [];
+            $key = $this->normalizeToken($oldWords[$indexInOld]);
+
+            if (!isset($wordIndices[$key])) {
+                $matchLengthAt = $newMatchLengthAt;
+                continue;
+            }
+
+            $positions = $wordIndices[$key];
+            $posCount = count($positions);
+            $startPos = $posCount > 16 ? $this->lowerBound($positions, $startInNew) : 0;
+
+            for ($p = $startPos; $p < $posCount; $p++) {
+                $indexInNew = $positions[$p];
+                if ($indexInNew < $startInNew) {
+                    continue;
+                }
+                if ($indexInNew >= $endInNew) {
+                    break;
+                }
+
+                $newMatchLength = ($matchLengthAt[$indexInNew - 1] ?? 0) + 1;
+                $newMatchLengthAt[$indexInNew] = $newMatchLength;
+
+                if ($newMatchLength > $bestMatchSize) {
+                    $bestMatchInOld = $indexInOld - $newMatchLength + 1;
+                    $bestMatchInNew = $indexInNew - $newMatchLength + 1;
+                    $bestMatchSize = $newMatchLength;
+                }
+            }
+
+            $matchLengthAt = $newMatchLengthAt;
+        }
+
+        return $bestMatchSize > 0
+            ? new MatchBlock($bestMatchInOld, $bestMatchInNew, $bestMatchSize)
+            : null;
+    }
+
+    /**
+     * @param list<int> $sorted
+     */
+    private function lowerBound(array $sorted, int $target): int
+    {
+        $low = 0;
+        $high = count($sorted);
+
+        while ($low < $high) {
+            $mid = $low + (($high - $low) >> 1);
+            if ($sorted[$mid] < $target) {
+                $low = $mid + 1;
+            } else {
+                $high = $mid;
+            }
+        }
+
+        return $low;
+    }
+
+    private function normalizeToken(string $token): string
+    {
+        if ($this->tokenizer->isTag($token)) {
+            return $this->tokenizer->stripTagAttributes($token);
+        }
+
+        return $token;
+    }
+}

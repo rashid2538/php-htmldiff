@@ -1,24 +1,280 @@
 <?php
 
-	require_once( '../HtmlDiff.php' );
-	$html1 = "<p><i>This is</i> some sample text to <strong>demonstrate</strong> the capability of the <strong>HTML diff tool</strong>.</p>
-                                <p>It is based on the <b>Ruby</b> implementation found <a href='http://github.com/myobie/htmldiff'>here</a>. Note how the link has no tooltip</p>
-                                <table cellpadding='0' cellspacing='0'>
-                                <tr><td>Some sample text</td><td>Some sample value</td></tr>
-                                <tr><td>Data 1 (this row will be removed)</td><td>Data 2</td></tr>
-                                </table>
-                                Here is a number 2 32";
-	$html2 = "<p>This is some sample <strong>text to</strong> demonstrate the awesome capabilities of the <strong>HTML <u>diff</u> tool</strong>.</p><br/><br/>Extra spacing here that was not here before.
-                                <p>It is <i>based</i> on the Ruby implementation found <a title='Cool tooltip' href='http://github.com/myobie/htmldiff'>here</a>. Note how the link has a tooltip now and the HTML diff algorithm has preserved formatting.</p>
-                                <table cellpadding='0' cellspacing='0'>
-                                <tr><td>Some sample <strong>bold text</strong></td><td>Some sample value</td></tr>
-                                </table>
-                                Here is a number 2 <sup>32</sup>";
-	$diff = new HtmlDiff( $html1, $html2 );
-	$diff->build();
-	echo "<h2>Old html</h2>";
-	echo $diff->getOldHtml();
-	echo "<h2>New html</h2>";
-	echo $diff->getNewHtml();
-	echo "<h2>Compared html</h2>";
-	echo $diff->getDifference();
+declare(strict_types=1);
+
+$autoload = __DIR__ . '/../vendor/autoload.php';
+if (is_file($autoload)) {
+    require_once $autoload;
+} else {
+    require_once __DIR__ . '/../HtmlDiff.php';
+}
+
+use Suhlma\HtmlDiff\HtmlDiff;
+
+/** @var array<string, array{label: string, old: string, new: string}> $presets */
+$presets = [
+    'showcase' => [
+        'label' => 'Multiple Simultaneous Changes (Showcase)',
+        'old' => <<<'HTML'
+<p><i>This is</i> some sample text to <strong>demonstrate</strong> the capability of the <strong>HTML diff tool</strong>.</p>
+<p>It is based on the <b>Ruby</b> implementation found <a href="https://github.com/myobie/htmldiff">here</a>. Note how the link has no tooltip.</p>
+<table cellpadding="0" cellspacing="0">
+  <tr><td>Some sample text</td><td>Some sample value</td></tr>
+  <tr><td>Data 1 (this row will be removed)</td><td>Data 2</td></tr>
+</table>
+Here is a number 2 32
+HTML,
+        'new' => <<<'HTML'
+<p>This is some sample <strong>text to</strong> demonstrate the awesome capabilities of the <strong>HTML <u>diff</u> tool</strong>.</p><br/><br/>Extra spacing here that was not here before.
+<p>It is <i>based</i> on the Ruby implementation found <a title="Cool tooltip" href="https://github.com/myobie/htmldiff">here</a>. Note how the link has a tooltip now and the HTML diff algorithm has preserved formatting.</p>
+<table cellpadding="0" cellspacing="0">
+  <tr><td>Some sample <strong>bold text</strong></td><td>Some sample value</td></tr>
+</table>
+Here is a number 2 <sup>32</sup>
+HTML,
+    ],
+    'basic' => [
+        'label' => 'Basic HTML Comparison',
+        'old' => '<p>Hello world! Welcome to PHP HTML Diff.</p>',
+        'new' => '<p>Hello modern PHP! Welcome to PHP HTML Diff.</p>',
+    ],
+    'elements' => [
+        'label' => 'Added & Removed Elements',
+        'old' => "<ul>\n  <li>Item One</li>\n  <li>Removed Item</li>\n  <li>Item Three</li>\n</ul>",
+        'new' => "<ul>\n  <li>Item One</li>\n  <li>Item Three</li>\n  <li>Added Item</li>\n</ul>",
+    ],
+    'attributes' => [
+        'label' => 'Modified HTML Attributes',
+        'old' => '<p>Read our <a href="https://example.com/v1">legacy guide</a>.</p>',
+        'new' => '<p>Read our <a href="https://example.com/v2" title="Version 2">legacy guide</a>.</p>',
+    ],
+    'nested' => [
+        'label' => 'Nested HTML Structures',
+        'old' => '<div class="card"><h3>Project Status</h3><ul><li>Phase: <span>Alpha</span></li></ul></div>',
+        'new' => '<div class="card"><h3>Project Status</h3><ul><li>Phase: <span><strong>Production</strong></span></li></ul></div>',
+    ],
+    'document' => [
+        'label' => 'Real-World Document Comparison',
+        'old' => "<article>\n  <h2>Release Notes v1.0</h2>\n  <p>Initial release providing basic HTML comparison.</p>\n  <ul>\n    <li>Supports PHP 5.3+</li>\n  </ul>\n</article>",
+        'new' => "<article>\n  <h2>Release Notes v2.0</h2>\n  <p>Modernised release with PSR-4 architecture, strict typing, and bug fixes.</p>\n  <ul>\n    <li>Supports PHP 8.2+</li>\n    <li>Full PHPUnit &amp; PHPStan coverage</li>\n  </ul>\n</article>",
+    ],
+    'edge' => [
+        'label' => 'Edge Cases, Entities & Unicode',
+        'old' => '<p>Café &amp; Bakery — €10 <br/> Status: Open 🚀</p>',
+        'new' => '<p>Café &amp; Bistro — €12 <br/> Status: Open 🎉</p>',
+    ],
+];
+
+$selectedPreset = isset($_GET['preset']) && is_string($_GET['preset']) && isset($presets[$_GET['preset']])
+    ? $_GET['preset']
+    : 'showcase';
+
+$oldHtml = $presets[$selectedPreset]['old'];
+$newHtml = $presets[$selectedPreset]['new'];
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'CLI') === 'POST') {
+    $oldHtml = isset($_POST['old_html']) && is_string($_POST['old_html']) ? $_POST['old_html'] : '';
+    $newHtml = isset($_POST['new_html']) && is_string($_POST['new_html']) ? $_POST['new_html'] : '';
+}
+
+$diff = new HtmlDiff($oldHtml, $newHtml);
+$diffResult = $diff->build();
+
+if (PHP_SAPI === 'cli') {
+    echo "=== Old HTML ===\n{$diff->getOldHtml()}\n\n";
+    echo "=== New HTML ===\n{$diff->getNewHtml()}\n\n";
+    echo "=== Compared HTML ===\n{$diffResult}\n";
+    exit(0);
+}
+
+$escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PHP HTML Diff — Interactive Playground</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #64748b;
+            --accent: #2563eb;
+            --accent-hover: #1d4ed8;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 2rem 1.5rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        h1 { margin: 0; font-size: 1.6rem; }
+        .subtitle { color: var(--muted); font-size: 0.95rem; margin: 0.25rem 0 0; }
+        .presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1.25rem;
+        }
+        .preset-link {
+            padding: 0.4rem 0.75rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            text-decoration: none;
+            font-size: 0.85rem;
+        }
+        .preset-link.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1rem;
+        }
+        .card h2 {
+            margin: 0 0 0.75rem;
+            font-size: 1rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        textarea {
+            width: 100%;
+            min-height: 220px;
+            padding: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.85rem;
+            resize: vertical;
+        }
+        .actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 1.5rem;
+        }
+        button {
+            padding: 0.65rem 1.4rem;
+            border: none;
+            border-radius: 8px;
+            background: var(--accent);
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+        }
+        button:hover { background: var(--accent-hover); }
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            font-size: 0.85rem;
+            margin-bottom: 0.75rem;
+        }
+        .diff-preview {
+            padding: 1rem;
+            border: 1px dashed var(--border);
+            border-radius: 6px;
+            overflow-x: auto;
+        }
+        .raw-output {
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.82rem;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        /* Diff Highlighting Styles */
+        ins.diffins { background-color: #dcfce7; color: #166534; text-decoration: none; padding: 1px 2px; border-radius: 3px; }
+        del.diffdel { background-color: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
+        ins.diffmod { background-color: #fef9c3; color: #854d0e; text-decoration: none; padding: 1px 2px; border-radius: 3px; }
+        del.diffmod { background-color: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
+        ins.mod { text-decoration: none; border-bottom: 2px dotted #ca8a04; }
+        .diffmod { outline: 1px dashed #eab308; }
+        table { border-collapse: collapse; margin: 0.5rem 0; }
+        td, th { border: 1px solid var(--border); padding: 0.4rem 0.6rem; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>PHP HTML Diff Playground</h1>
+            <p class="subtitle">Compare two HTML snippets and inspect both the rendered diff and raw output.</p>
+        </div>
+    </header>
+
+    <nav class="presets" aria-label="Example Presets">
+        <?php foreach ($presets as $key => $preset): ?>
+            <a class="preset-link <?= $key === $selectedPreset ? 'active' : '' ?>" href="?preset=<?= $escape($key) ?>">
+                <?= $escape($preset['label']) ?>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+
+    <form method="post" action="?preset=<?= $escape($selectedPreset) ?>">
+        <div class="grid">
+            <div class="card">
+                <h2>Original HTML</h2>
+                <textarea name="old_html" aria-label="Original HTML"><?= $escape($oldHtml) ?></textarea>
+            </div>
+            <div class="card">
+                <h2>Modified HTML</h2>
+                <textarea name="new_html" aria-label="Modified HTML"><?= $escape($newHtml) ?></textarea>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="submit">Compare HTML</button>
+        </div>
+    </form>
+
+    <div class="grid">
+        <div class="card">
+            <h2>Rendered Diff Preview</h2>
+            <div class="legend">
+                <span><ins class="diffins">Added</ins></span>
+                <span><del class="diffdel">Deleted</del></span>
+                <span><del class="diffmod">Replaced</del> <ins class="diffmod">Updated</ins></span>
+            </div>
+            <div class="diff-preview">
+                <?= $diffResult ?>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Generated HTML Output</h2>
+            <pre class="raw-output"><code><?= $escape($diffResult) ?></code></pre>
+        </div>
+    </div>
+</div>
+</body>
+</html>

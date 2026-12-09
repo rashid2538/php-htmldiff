@@ -1,0 +1,250 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Suhlma\HtmlDiff\Tests\Integration;
+
+use PHPUnit\Framework\TestCase;
+use Suhlma\HtmlDiff\HtmlDiff;
+use Suhlma\HtmlDiff\HtmlDiffConfig;
+
+final class HtmlDiffTest extends TestCase
+{
+    public function testIdenticalHtmlReturnsUnchangedOutput(): void
+    {
+        $html = '<p>Hello <strong>world</strong>!</p>';
+        $diff = new HtmlDiff($html, $html);
+
+        self::assertSame($html, $diff->build());
+        self::assertSame($html, $diff->getDifference());
+    }
+
+    public function testEmptyInputs(): void
+    {
+        $diff = new HtmlDiff('', '');
+        self::assertSame('', $diff->build());
+
+        $oldEmpty = new HtmlDiff('', '<p>New text</p>');
+        self::assertSame('<p class="diffmod"><ins class="mod"><ins class="diffins">New text</ins></ins></p>', $oldEmpty->build());
+
+        $newEmpty = new HtmlDiff('<p>Old text</p>', '');
+        self::assertSame('<ins class="mod"><del class="diffdel">Old text</del></ins>', $newEmpty->build());
+    }
+
+    public function testWordInsertDeleteAndReplace(): void
+    {
+        $insert = HtmlDiff::create('<p>Hello world</p>', '<p>Hello beautiful world</p>')->build();
+        self::assertSame('<p>Hello <ins class="diffins">beautiful </ins>world</p>', $insert);
+
+        $delete = HtmlDiff::create('<p>Hello beautiful world</p>', '<p>Hello world</p>')->build();
+        self::assertSame('<p>Hello <del class="diffdel">beautiful </del>world</p>', $delete);
+
+        $replace = HtmlDiff::create('<p>Hello world</p>', '<p>Hello PHP</p>')->build();
+        self::assertSame('<p>Hello <del class="diffmod">world</del><ins class="diffmod">PHP</ins></p>', $replace);
+    }
+
+    public function testAddedAndRemovedElements(): void
+    {
+        $added = HtmlDiff::create('<p>Line 1</p>', '<p>Line 1</p><br/><p>Line 2</p>')->build();
+        self::assertSame('<p>Line 1</p><br class="diffmod"/><p><ins class="diffins">Line 2</ins></p>', $added);
+
+        $removed = HtmlDiff::create('<ul><li>One</li><li>Two</li></ul>', '<ul><li>One</li></ul>')->build();
+        self::assertSame('<ul><li>One</li><li class="diffmod"><del class="diffdel">Two</del></li></ul>', $removed);
+    }
+
+    public function testAttributeChangesKeepNewTag(): void
+    {
+        $old = '<a href="https://old.example.com">Visit</a>';
+        $new = '<a href="https://new.example.com" title="Updated">Visit</a>';
+
+        self::assertSame($new, HtmlDiff::create($old, $new)->build());
+    }
+
+    public function testNestedStructures(): void
+    {
+        $old = '<div><ul><li>One</li><li>Two</li></ul></div>';
+        $new = '<div><ul><li>One</li><li>Three</li></ul></div>';
+
+        self::assertSame(
+            '<div><ul><li>One</li><li><del class="diffmod">Two</del><ins class="diffmod">Three</ins></li></ul></div>',
+            HtmlDiff::create($old, $new)->build(),
+        );
+    }
+
+    public function testUnicodeAndHtmlEntities(): void
+    {
+        $old = '<p>Héllo wörld &amp; café 🚀</p>';
+        $new = '<p>Héllo 世界 &lt; café 🚀</p>';
+
+        $result = HtmlDiff::create($old, $new)->build();
+
+        self::assertSame(
+            '<p>Héllo <del class="diffmod">wörld</del><ins class="diffmod">世界</ins> <del class="diffmod">&amp;</del><ins class="diffmod">&lt;</ins> café 🚀</p>',
+            $result,
+        );
+    }
+
+    public function testWhitespaceOnlyChangeDoesNotWrapEmptyIns(): void
+    {
+        $old = '<p>Hello world</p>';
+        $new = '<p>Hello   world</p>';
+
+        $result = HtmlDiff::create($old, $new)->build();
+        self::assertStringNotContainsString('<ins', $result);
+        self::assertStringNotContainsString('<del', $result);
+    }
+
+    public function testMalformedHtmlDoesNotCrash(): void
+    {
+        $old = '<p>Unclosed <b>bold text';
+        $new = '<p>Unclosed <b>italic text';
+
+        $result = HtmlDiff::create($old, $new)->build();
+        self::assertSame('<p>Unclosed <b><del class="diffmod">bold</del><ins class="diffmod">italic</ins> text', $result);
+    }
+
+    public function testBodyExtractionAndDisableOption(): void
+    {
+        $old = '<html><head><title>Old</title></head><body><p>Old</p></body></html>';
+        $new = '<html><head><title>New</title></head><body><p>New</p></body></html>';
+
+        $defaultDiff = new HtmlDiff($old, $new);
+        self::assertSame('<p>Old</p>', $defaultDiff->getOldHtml());
+        self::assertSame('<p>New</p>', $defaultDiff->getNewHtml());
+        self::assertSame('<p><del class="diffmod">Old</del><ins class="diffmod">New</ins></p>', $defaultDiff->build());
+
+        $noBodyExtract = new HtmlDiff($old, $new, new HtmlDiffConfig(extractBody: false));
+        self::assertStringContainsString('<title><del class="diffmod">Old</del><ins class="diffmod">New</ins></title>', $noBodyExtract->build());
+    }
+
+    public function testCustomCssClassesViaConfig(): void
+    {
+        $config = new HtmlDiffConfig(
+            insertClass: 'added',
+            deleteClass: 'removed',
+            modifyClass: 'changed',
+        );
+
+        $result = HtmlDiff::create('<p>Hello world</p>', '<p>Hello PHP</p>', $config)->build();
+
+        self::assertSame('<p>Hello <del class="changed">world</del><ins class="changed">PHP</ins></p>', $result);
+    }
+
+    public function testLargeDocumentPerformanceAndCorrectness(): void
+    {
+        $paragraphsOld = [];
+        $paragraphsNew = [];
+
+        for ($i = 1; $i <= 200; $i++) {
+            $paragraphsOld[] = "<p>Paragraph {$i} with some sample content for testing.</p>";
+            $paragraphsNew[] = $i === 100
+                ? "<p>Paragraph {$i} with updated sample content for testing.</p>"
+                : "<p>Paragraph {$i} with some sample content for testing.</p>";
+        }
+
+        $result = HtmlDiff::create(implode("\n", $paragraphsOld), implode("\n", $paragraphsNew))->build();
+
+        self::assertStringContainsString('<del class="diffmod">some</del><ins class="diffmod">updated</ins>', $result);
+        self::assertSame(1, substr_count($result, '<del '));
+        self::assertSame(1, substr_count($result, '<ins '));
+    }
+
+    public function testLegacyGlobalHtmlDiffBackwardCompatibility(): void
+    {
+        require_once __DIR__ . '/../../HtmlDiff.php';
+
+        $diff = new \HtmlDiff('  <p>Hello world</p>  ', '  <p>Hello PHP</p>  ', 'UTF-8');
+        self::assertSame('<p>Hello world</p>', $diff->getOldHtml());
+        self::assertSame('<p>Hello PHP</p>', $diff->getNewHtml());
+        self::assertSame('', $diff->getDifference());
+
+        $result = $diff->build();
+        self::assertSame('<p>Hello <del class="diffmod">world</del><ins class="diffmod">PHP</ins></p>', $result);
+        self::assertSame($result, $diff->getDifference());
+
+        $match = new \HtmlDiff_Match(1, 2, 3);
+        self::assertSame(4, $match->EndInOld());
+        self::assertSame(5, $match->EndInNew());
+
+        $op = new \HtmlDiff_Operation('replace', 0, 1, 0, 2);
+        self::assertSame('replace', $op->Action);
+    }
+
+    public function testScriptAndStyleBlocksDoNotGetInternalDiffTags(): void
+    {
+        $old = '<style>div > p { color: red; }</style><p>Hello world</p><script>if (a < b) { x = 1; }</script>';
+        $new = '<style>div > p { color: blue; }</style><p>Hello PHP</p><script>if (a < b) { x = 2; }</script>';
+
+        $result = HtmlDiff::create($old, $new)->build();
+
+        self::assertStringContainsString('<del class="diffmod"><style>div > p { color: red; }</style></del>', $result);
+        self::assertStringContainsString('<ins class="diffmod"><style>div > p { color: blue; }</style></ins>', $result);
+        self::assertStringContainsString('<del class="diffmod"><script>if (a < b) { x = 1; }</script></del>', $result);
+        self::assertStringContainsString('<ins class="diffmod"><script>if (a < b) { x = 2; }</script></ins>', $result);
+    }
+
+    public function testHasDifferencesAndDiffStats(): void
+    {
+        $same = HtmlDiff::create('<p>Same</p>', '<p>Same</p>');
+        self::assertFalse($same->hasDifferences());
+        self::assertSame(0, $same->getStats()->insertions);
+        self::assertSame(0, $same->getStats()->deletions);
+        self::assertSame(0, $same->getStats()->replacements);
+        self::assertSame(1, $same->getStats()->equalBlocks);
+
+        $changed = HtmlDiff::create('<p>Hello world</p>', '<p>Hello modern PHP!</p>');
+        self::assertTrue($changed->hasDifferences());
+        self::assertGreaterThan(0, $changed->getStats()->replacements);
+    }
+
+    public function testDiffOutputParsesCleanlyWithDomDocument(): void
+    {
+        $old = '<p><i>This is</i> some sample text to <strong>demonstrate</strong>.</p><p>Line 2</p>';
+        $new = '<p>This is some sample <strong>text to</strong> demonstrate.</p><br/><p>Line 2 updated</p>';
+
+        $result = HtmlDiff::create($old, $new)->build();
+
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $dom->loadHTML('<!DOCTYPE html><html><body>' . $result . '</body></html>');
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        self::assertTrue($loaded);
+        self::assertGreaterThan(0, $dom->getElementsByTagName('ins')->length);
+    }
+
+    public function testTenThousandTokenDocumentCompletesWithIterativeMatcher(): void
+    {
+        $oldChunks = [];
+        $newChunks = [];
+
+        for ($i = 1; $i <= 1000; $i++) {
+            $oldChunks[] = "<p>Item {$i} alpha beta gamma delta epsilon.</p>";
+            $newChunks[] = $i === 500
+                ? "<p>Item {$i} alpha beta CHANGED delta epsilon.</p>"
+                : "<p>Item {$i} alpha beta gamma delta epsilon.</p>";
+        }
+
+        $diff = HtmlDiff::create(implode("\n", $oldChunks), implode("\n", $newChunks));
+        $result = $diff->build();
+
+        self::assertTrue($diff->hasDifferences());
+        self::assertStringContainsString('<del class="diffmod">gamma</del><ins class="diffmod">CHANGED</ins>', $result);
+    }
+
+    public function testMalformedAndFuzzHtmlInputsNeverFail(): void
+    {
+        $samples = [
+            ['<<<>>>', '<<p>>hello'],
+            ['<!-- unclosed comment', '<!-- closed --> text'],
+            ['<a title="1 > 2 > 3">link</a>', '<a title="1 < 2">link updated</a>'],
+            ['<script>var x = 1;', '<script>var x = 2;</script>'],
+        ];
+
+        foreach ($samples as [$old, $new]) {
+            $result = HtmlDiff::create($old, $new)->build();
+            self::assertNotSame('', $result);
+        }
+    }
+}

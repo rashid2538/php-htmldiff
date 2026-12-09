@@ -1,13 +1,16 @@
 {
     "name": "rashid2538/php-htmldiff",
+    "description": "A modern PHP library for comparing two HTML documents or snippets and highlighting the differences with semantic HTML.",
     "type": "library",
-    "description": "A library for comparing two HTML files/snippets and highlighting the differences using simple HTML.",
     "keywords": [
         "diff",
-        "html"
+        "html",
+        "htmldiff",
+        "comparison",
+        "html-diff"
     ],
     "homepage": "https://github.com/rashid2538/php-htmldiff",
-    "license": "GNU General Public License V2",
+    "license": "GPL-2.0-or-later",
     "authors": [
         {
             "name": "Rashid Mohamad",
@@ -17,14 +20,44 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/rashid2538/php-htmldiff/issues"
+        "issues": "https://github.com/rashid2538/php-htmldiff/issues",
+        "source": "https://github.com/rashid2538/php-htmldiff"
     },
     "require": {
-        "php": ">=5.3.0"
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.64",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.0"
     },
     "autoload": {
-        "files": [
+        "psr-4": {
+            "Suhlma\\HtmlDiff\\": "src/"
+        },
+        "classmap": [
             "HtmlDiff.php"
         ]
-    }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Suhlma\\HtmlDiff\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse",
+        "cs-check": "php-cs-fixer fix --dry-run --diff",
+        "cs-fix": "php-cs-fixer fix",
+        "qa": [
+            "@cs-check",
+            "@analyse",
+            "@test"
+        ]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
 }
