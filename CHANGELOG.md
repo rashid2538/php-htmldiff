@@ -2,7 +2,7 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-09
 
 ### Added
 - PSR-4 architecture under `Suhlma\HtmlDiff\` (`src/`) requiring PHP 8.2+.
