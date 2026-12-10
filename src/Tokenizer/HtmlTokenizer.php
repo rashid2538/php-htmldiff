@@ -34,9 +34,124 @@ final class HtmlTokenizer
     ];
 
     /**
+     * @param list<string> $blockExpressions
+     *
      * @return list<string>
      */
-    public function tokenize(string $html, string $encoding = 'UTF-8'): array
+    public function tokenize(
+        string $html,
+        string $encoding = 'UTF-8',
+        array $blockExpressions = [],
+        bool $normalizeNbsp = false,
+    ): array {
+        if ($html === '') {
+            return [];
+        }
+
+        if ($blockExpressions === []) {
+            $words = $this->tokenizeSegment($html, $encoding);
+        } else {
+            $words = $this->tokenizeWithBlockExpressions($html, $encoding, $blockExpressions);
+        }
+
+        if ($normalizeNbsp) {
+            return $this->mergeNbspWithWhitespace($words);
+        }
+
+        return $words;
+    }
+
+    /**
+     * @param list<string> $blockExpressions
+     *
+     * @return list<string>
+     */
+    private function tokenizeWithBlockExpressions(string $html, string $encoding, array $blockExpressions): array
+    {
+        /** @var list<array{start: int, end: int}> $ranges */
+        $ranges = [];
+
+        foreach ($blockExpressions as $pattern) {
+            if (@preg_match_all($pattern, $html, $matches, PREG_OFFSET_CAPTURE) === false) {
+                continue;
+            }
+            foreach ($matches[0] as [$matchedText, $offset]) {
+                $length = strlen($matchedText);
+                if ($length > 0) {
+                    $ranges[] = ['start' => $offset, 'end' => $offset + $length];
+                }
+            }
+        }
+
+        if ($ranges === []) {
+            return $this->tokenizeSegment($html, $encoding);
+        }
+
+        usort($ranges, static fn (array $a, array $b): int => $a['start'] <=> $b['start']);
+
+        $words = [];
+        $cursor = 0;
+        $htmlLength = strlen($html);
+
+        foreach ($ranges as $range) {
+            if ($range['start'] < $cursor) {
+                continue;
+            }
+            if ($range['start'] > $cursor) {
+                $segment = substr($html, $cursor, $range['start'] - $cursor);
+                array_push($words, ...$this->tokenizeSegment($segment, $encoding));
+            }
+            $words[] = substr($html, $range['start'], $range['end'] - $range['start']);
+            $cursor = $range['end'];
+        }
+
+        if ($cursor < $htmlLength) {
+            array_push($words, ...$this->tokenizeSegment(substr($html, $cursor), $encoding));
+        }
+
+        return $words;
+    }
+
+    /**
+     * @param list<string> $words
+     *
+     * @return list<string>
+     */
+    private function mergeNbspWithWhitespace(array $words): array
+    {
+        $merged = [];
+        $buffer = '';
+
+        foreach ($words as $word) {
+            if ($this->isWhitespaceOrNbsp($word)) {
+                $buffer .= $word;
+                continue;
+            }
+
+            if ($buffer !== '') {
+                $merged[] = $buffer;
+                $buffer = '';
+            }
+            $merged[] = $word;
+        }
+
+        if ($buffer !== '') {
+            $merged[] = $buffer;
+        }
+
+        return $merged;
+    }
+
+    private function isWhitespaceOrNbsp(string $token): bool
+    {
+        return $this->isWhitespace($token)
+            || preg_match('/^(&nbsp;|&#160;|&#x0*a0;)$/i', $token) === 1;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function tokenizeSegment(string $html, string $encoding): array
     {
         if ($html === '') {
             return [];

@@ -20,9 +20,13 @@ final class Matcher
      *
      * @return list<MatchBlock>
      */
-    public function findMatchingBlocks(array $oldWords, array $newWords): array
-    {
-        $wordIndices = $this->indexNewWords($newWords);
+    public function findMatchingBlocks(
+        array $oldWords,
+        array $newWords,
+        bool $ignoreWhitespaceDifferences = false,
+        float $repeatingWordsAccuracy = 0.0,
+    ): array {
+        $wordIndices = $this->indexNewWords($newWords, $ignoreWhitespaceDifferences, $repeatingWordsAccuracy);
         $matchingBlocks = [];
 
         /** @var list<array{int, int, int, int}|MatchBlock> $stack */
@@ -43,6 +47,7 @@ final class Matcher
                 $endInOld,
                 $startInNew,
                 $endInNew,
+                $ignoreWhitespaceDifferences,
             );
 
             if ($match === null) {
@@ -68,13 +73,25 @@ final class Matcher
      *
      * @return array<string, list<int>>
      */
-    private function indexNewWords(array $newWords): array
-    {
+    private function indexNewWords(
+        array $newWords,
+        bool $ignoreWhitespaceDifferences,
+        float $repeatingWordsAccuracy,
+    ): array {
         $wordIndices = [];
 
         foreach ($newWords as $index => $word) {
-            $key = $this->normalizeToken($word);
+            $key = $this->normalizeToken($word, $ignoreWhitespaceDifferences);
             $wordIndices[$key][] = $index;
+        }
+
+        if ($repeatingWordsAccuracy > 0.0) {
+            $threshold = max(1, (int) floor(count($newWords) * $repeatingWordsAccuracy));
+            foreach ($wordIndices as $key => $positions) {
+                if (count($positions) > $threshold) {
+                    unset($wordIndices[$key]);
+                }
+            }
         }
 
         return $wordIndices;
@@ -91,6 +108,7 @@ final class Matcher
         int $endInOld,
         int $startInNew,
         int $endInNew,
+        bool $ignoreWhitespaceDifferences,
     ): ?MatchBlock {
         $bestMatchInOld = $startInOld;
         $bestMatchInNew = $startInNew;
@@ -101,7 +119,7 @@ final class Matcher
         for ($indexInOld = $startInOld; $indexInOld < $endInOld; $indexInOld++) {
             /** @var array<int, int> $newMatchLengthAt */
             $newMatchLengthAt = [];
-            $key = $this->normalizeToken($oldWords[$indexInOld]);
+            $key = $this->normalizeToken($oldWords[$indexInOld], $ignoreWhitespaceDifferences);
 
             if (!isset($wordIndices[$key])) {
                 $matchLengthAt = $newMatchLengthAt;
@@ -163,10 +181,14 @@ final class Matcher
         return $low;
     }
 
-    private function normalizeToken(string $token): string
+    private function normalizeToken(string $token, bool $ignoreWhitespaceDifferences): string
     {
         if ($this->tokenizer->isTag($token)) {
             return $this->tokenizer->stripTagAttributes($token);
+        }
+
+        if ($ignoreWhitespaceDifferences && preg_match('/^(?:\s|&nbsp;|&#160;|&#x0*a0;)+$/iu', $token) === 1) {
+            return ' ';
         }
 
         return $token;

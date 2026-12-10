@@ -121,4 +121,22 @@ final class HtmlTokenizerTest extends TestCase
         self::assertFalse($this->tokenizer->isVoidTag('<p>'));
         self::assertFalse($this->tokenizer->isVoidTag('</p>'));
     }
+
+    public function testTokenizeWithBlockExpressionsKeepsMatchesAtomic(): void
+    {
+        $tokens = $this->tokenizer->tokenize(
+            'Date: 2026-12-10, Price: $19.99',
+            'UTF-8',
+            ['/\d{4}-\d{2}-\d{2}/', '/\$\d+(?:\.\d{2})?/'],
+        );
+
+        self::assertSame(['Date', ':', ' ', '2026-12-10', ',', ' ', 'Price', ':', ' ', '$19.99'], $tokens);
+    }
+
+    public function testTokenizeWithNormalizeNbspMergesAdjacentWhitespace(): void
+    {
+        $tokens = $this->tokenizer->tokenize('Hello &nbsp; world', 'UTF-8', [], true);
+
+        self::assertSame(['Hello', ' &nbsp; ', 'world'], $tokens);
+    }
 }

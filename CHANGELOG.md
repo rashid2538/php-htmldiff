@@ -2,6 +2,15 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
+## [2.1.0] - 2026-12-10
+
+### Added
+- `HtmlDiffConfig::$ignoreWhitespaceDifferences` (`withIgnoreWhitespaceDifferences()`) to normalize whitespace differences during matching.
+- `HtmlDiffConfig::$repeatingWordsAccuracy` (`withRepeatingWordsAccuracy()`) to filter ultra-high-frequency tokens in `Matcher` for large documents.
+- `HtmlDiffConfig::$blockExpressions` (`withBlockExpressions()`) to tokenize regex-matched spans (dates, prices, SKUs) atomically.
+- `HtmlDiffConfig::$mergeThreshold` (`withMergeThreshold()`) to coalesce nearby diff operations separated by small non-tag gaps.
+- `HtmlDiffConfig::$normalizeNbsp` (`withNormalizeNbsp()`) to join `&nbsp;` / `&#160;` entities with adjacent whitespace.
+
 ## [2.0.1] - 2026-12-10
 
 ### Added

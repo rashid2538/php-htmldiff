@@ -277,4 +277,50 @@ final class HtmlDiffTest extends TestCase
 
         self::assertSame('<a href="http://b.com" class="diffmod">link</a>', $result);
     }
+
+    public function testBlockExpressionsKeepAtomicTokensIntact(): void
+    {
+        $config = (new HtmlDiffConfig())->withBlockExpressions(['/\$\d+(?:\.\d{2})?/']);
+        $result = HtmlDiff::create('<p>Price: $19.99</p>', '<p>Price: $25.50</p>', $config)->build();
+
+        self::assertSame('<p>Price: <del class="diffmod">$19.99</del><ins class="diffmod">$25.50</ins></p>', $result);
+    }
+
+    public function testIgnoreWhitespaceDifferencesAndNormalizeNbsp(): void
+    {
+        $config = (new HtmlDiffConfig())
+            ->withIgnoreWhitespaceDifferences()
+            ->withNormalizeNbsp();
+
+        $diff = HtmlDiff::create('<p>Hello   world</p>', '<p>Hello&nbsp;world</p>', $config);
+        $result = $diff->build();
+
+        self::assertFalse($diff->hasDifferences());
+        self::assertSame('<p>Hello&nbsp;world</p>', $result);
+    }
+
+    public function testMergeThresholdCoalescesNearbyChanges(): void
+    {
+        $config = (new HtmlDiffConfig())->withMergeThreshold(3);
+        $result = HtmlDiff::create(
+            '<p>The quick brown fox</p>',
+            '<p>The fast brown wolf</p>',
+            $config,
+        )->build();
+
+        self::assertSame('<p>The <del class="diffmod">quick brown fox</del><ins class="diffmod">fast brown wolf</ins></p>', $result);
+    }
+
+    public function testRepeatingWordsAccuracyFiltersFrequentTokens(): void
+    {
+        $config = (new HtmlDiffConfig())->withRepeatingWordsAccuracy(0.2);
+        $result = HtmlDiff::create(
+            '<p>a a a a a a b</p>',
+            '<p>a a a a a a c</p>',
+            $config,
+        )->build();
+
+        self::assertStringContainsString('<del class="diffmod">', $result);
+        self::assertStringContainsString('<ins class="diffmod">', $result);
+    }
 }

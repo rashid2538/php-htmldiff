@@ -130,6 +130,12 @@ if ($diff->hasDifferences()) {
 | `deleteClass` | `string` | `'diffdel'` | CSS class applied to `<del>` for deleted content. |
 | `modifyClass` | `string` | `'diffmod'` | CSS class applied to `<ins>`/`<del>` and modified tags. |
 | `modTagClass` | `string` | `'mod'` | CSS class applied to wrapper `<ins>` around inline formatting changes. |
+| `highlightAttributeChanges` | `bool` | `false` | Adds `modifyClass` to matched tags whose attributes changed. |
+| `ignoreWhitespaceDifferences` | `bool` | `false` | Treats differing whitespace runs as equal during matching. |
+| `repeatingWordsAccuracy` | `float` | `0.0` | Filters tokens occurring more than `count * accuracy` (`0.0` = disabled). |
+| `blockExpressions` | `list<string>` | `[]` | PCRE regexes kept as atomic tokens (e.g. prices, dates). |
+| `mergeThreshold` | `int` | `0` | Merges nearby changes separated by `<= N` non-tag tokens (`0` = disabled). |
+| `normalizeNbsp` | `bool` | `false` | Joins `&nbsp;` / `&#160;` entities with adjacent whitespace. |
 
 ```php
 use Suhlma\HtmlDiff\HtmlDiff;

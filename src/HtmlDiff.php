@@ -86,11 +86,33 @@ class HtmlDiff implements HtmlDiffInterface
 
     public function build(): string
     {
-        $oldWords = $this->tokenizer->tokenize($this->oldText, $this->config->encoding);
-        $newWords = $this->tokenizer->tokenize($this->newText, $this->config->encoding);
+        $oldWords = $this->tokenizer->tokenize(
+            $this->oldText,
+            $this->config->encoding,
+            $this->config->blockExpressions,
+            $this->config->normalizeNbsp,
+        );
+        $newWords = $this->tokenizer->tokenize(
+            $this->newText,
+            $this->config->encoding,
+            $this->config->blockExpressions,
+            $this->config->normalizeNbsp,
+        );
 
-        $matchingBlocks = $this->matcher->findMatchingBlocks($oldWords, $newWords);
-        $operations = $this->operationBuilder->build($matchingBlocks, count($oldWords), count($newWords));
+        $matchingBlocks = $this->matcher->findMatchingBlocks(
+            $oldWords,
+            $newWords,
+            $this->config->ignoreWhitespaceDifferences,
+            $this->config->repeatingWordsAccuracy,
+        );
+        $operations = $this->operationBuilder->build(
+            $matchingBlocks,
+            count($oldWords),
+            count($newWords),
+            $this->config->mergeThreshold,
+            $newWords,
+            $this->tokenizer,
+        );
 
         $this->stats = $this->computeStats($operations);
         $this->content = $this->renderer->render($operations, $oldWords, $newWords);

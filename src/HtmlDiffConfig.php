@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Suhlma\HtmlDiff;
 
+use InvalidArgumentException;
 use Suhlma\HtmlDiff\Exception\InvalidEncodingException;
 
 final readonly class HtmlDiffConfig
@@ -11,6 +12,7 @@ final readonly class HtmlDiffConfig
     /**
      * @param list<string> $specialCaseOpeningTagPatterns
      * @param list<string> $specialCaseClosingTags
+     * @param list<string> $blockExpressions
      */
     public function __construct(
         public string $encoding = 'UTF-8',
@@ -20,6 +22,11 @@ final readonly class HtmlDiffConfig
         public string $modifyClass = 'diffmod',
         public string $modTagClass = 'mod',
         public bool $highlightAttributeChanges = false,
+        public bool $ignoreWhitespaceDifferences = false,
+        public float $repeatingWordsAccuracy = 0.0,
+        public array $blockExpressions = [],
+        public int $mergeThreshold = 0,
+        public bool $normalizeNbsp = false,
         public array $specialCaseOpeningTagPatterns = [
             '/^<strong(?:\s|>)/i',
             '/^<b(?:\s|>)/i',
@@ -54,36 +61,24 @@ final readonly class HtmlDiffConfig
         ],
     ) {
         self::assertValidEncoding($this->encoding);
+
+        if ($this->repeatingWordsAccuracy < 0.0) {
+            throw new InvalidArgumentException('repeatingWordsAccuracy must be >= 0.0.');
+        }
+
+        if ($this->mergeThreshold < 0) {
+            throw new InvalidArgumentException('mergeThreshold must be >= 0.');
+        }
     }
 
     public function withEncoding(string $encoding): self
     {
-        return new self(
-            encoding: $encoding,
-            extractBody: $this->extractBody,
-            insertClass: $this->insertClass,
-            deleteClass: $this->deleteClass,
-            modifyClass: $this->modifyClass,
-            modTagClass: $this->modTagClass,
-            highlightAttributeChanges: $this->highlightAttributeChanges,
-            specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
-            specialCaseClosingTags: $this->specialCaseClosingTags,
-        );
+        return $this->copyWith(encoding: $encoding);
     }
 
     public function withExtractBody(bool $extractBody): self
     {
-        return new self(
-            encoding: $this->encoding,
-            extractBody: $extractBody,
-            insertClass: $this->insertClass,
-            deleteClass: $this->deleteClass,
-            modifyClass: $this->modifyClass,
-            modTagClass: $this->modTagClass,
-            highlightAttributeChanges: $this->highlightAttributeChanges,
-            specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
-            specialCaseClosingTags: $this->specialCaseClosingTags,
-        );
+        return $this->copyWith(extractBody: $extractBody);
     }
 
     public function withCssClasses(
@@ -92,29 +87,77 @@ final readonly class HtmlDiffConfig
         ?string $modifyClass = null,
         ?string $modTagClass = null,
     ): self {
-        return new self(
-            encoding: $this->encoding,
-            extractBody: $this->extractBody,
-            insertClass: $insertClass ?? $this->insertClass,
-            deleteClass: $deleteClass ?? $this->deleteClass,
-            modifyClass: $modifyClass ?? $this->modifyClass,
-            modTagClass: $modTagClass ?? $this->modTagClass,
-            highlightAttributeChanges: $this->highlightAttributeChanges,
-            specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
-            specialCaseClosingTags: $this->specialCaseClosingTags,
+        return $this->copyWith(
+            insertClass: $insertClass,
+            deleteClass: $deleteClass,
+            modifyClass: $modifyClass,
+            modTagClass: $modTagClass,
         );
     }
 
     public function withHighlightAttributeChanges(bool $highlightAttributeChanges = true): self
     {
+        return $this->copyWith(highlightAttributeChanges: $highlightAttributeChanges);
+    }
+
+    public function withIgnoreWhitespaceDifferences(bool $ignoreWhitespaceDifferences = true): self
+    {
+        return $this->copyWith(ignoreWhitespaceDifferences: $ignoreWhitespaceDifferences);
+    }
+
+    public function withRepeatingWordsAccuracy(float $repeatingWordsAccuracy): self
+    {
+        return $this->copyWith(repeatingWordsAccuracy: $repeatingWordsAccuracy);
+    }
+
+    /**
+     * @param list<string> $blockExpressions
+     */
+    public function withBlockExpressions(array $blockExpressions): self
+    {
+        return $this->copyWith(blockExpressions: $blockExpressions);
+    }
+
+    public function withMergeThreshold(int $mergeThreshold): self
+    {
+        return $this->copyWith(mergeThreshold: $mergeThreshold);
+    }
+
+    public function withNormalizeNbsp(bool $normalizeNbsp = true): self
+    {
+        return $this->copyWith(normalizeNbsp: $normalizeNbsp);
+    }
+
+    /**
+     * @param list<string>|null $blockExpressions
+     */
+    private function copyWith(
+        ?string $encoding = null,
+        ?bool $extractBody = null,
+        ?string $insertClass = null,
+        ?string $deleteClass = null,
+        ?string $modifyClass = null,
+        ?string $modTagClass = null,
+        ?bool $highlightAttributeChanges = null,
+        ?bool $ignoreWhitespaceDifferences = null,
+        ?float $repeatingWordsAccuracy = null,
+        ?array $blockExpressions = null,
+        ?int $mergeThreshold = null,
+        ?bool $normalizeNbsp = null,
+    ): self {
         return new self(
-            encoding: $this->encoding,
-            extractBody: $this->extractBody,
-            insertClass: $this->insertClass,
-            deleteClass: $this->deleteClass,
-            modifyClass: $this->modifyClass,
-            modTagClass: $this->modTagClass,
-            highlightAttributeChanges: $highlightAttributeChanges,
+            encoding: $encoding ?? $this->encoding,
+            extractBody: $extractBody ?? $this->extractBody,
+            insertClass: $insertClass ?? $this->insertClass,
+            deleteClass: $deleteClass ?? $this->deleteClass,
+            modifyClass: $modifyClass ?? $this->modifyClass,
+            modTagClass: $modTagClass ?? $this->modTagClass,
+            highlightAttributeChanges: $highlightAttributeChanges ?? $this->highlightAttributeChanges,
+            ignoreWhitespaceDifferences: $ignoreWhitespaceDifferences ?? $this->ignoreWhitespaceDifferences,
+            repeatingWordsAccuracy: $repeatingWordsAccuracy ?? $this->repeatingWordsAccuracy,
+            blockExpressions: $blockExpressions ?? $this->blockExpressions,
+            mergeThreshold: $mergeThreshold ?? $this->mergeThreshold,
+            normalizeNbsp: $normalizeNbsp ?? $this->normalizeNbsp,
             specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
             specialCaseClosingTags: $this->specialCaseClosingTags,
         );
