@@ -79,7 +79,7 @@ final class HtmlDiffTest extends TestCase
         $result = HtmlDiff::create($old, $new)->build();
 
         self::assertSame(
-            '<p>Héllo <del class="diffmod">wörld</del><ins class="diffmod">世界</ins> <del class="diffmod">&amp;</del><ins class="diffmod">&lt;</ins> café 🚀</p>',
+            '<p>Héllo <del class="diffmod">wörld &amp;</del><ins class="diffmod">世界 &lt;</ins> café 🚀</p>',
             $result,
         );
     }
@@ -246,5 +246,35 @@ final class HtmlDiffTest extends TestCase
             $result = HtmlDiff::create($old, $new)->build();
             self::assertNotSame('', $result);
         }
+    }
+
+    public function testDoesNotAnchorOnSingleWhitespaceTokens(): void
+    {
+        $result = HtmlDiff::create('Lot of words', 'not very many letters')->build();
+
+        self::assertSame('<del class="diffmod">Lot of words</del><ins class="diffmod">not very many letters</ins>', $result);
+    }
+
+    public function testMovingTextAcrossAnchorBoundaryProducesBalancedTags(): void
+    {
+        $movedOut = HtmlDiff::create(
+            'Check <a href="http://google.com">this out</a>.',
+            'Check <a href="http://google.com">this</a> out.',
+        )->build();
+        self::assertSame('Check <a href="http://google.com">this</a> out.', $movedOut);
+
+        $movedIn = HtmlDiff::create(
+            'Check <a href="http://google.com">this</a> out.',
+            'Check <a href="http://google.com">this out</a>.',
+        )->build();
+        self::assertSame('Check <a href="http://google.com">this out</a>.', $movedIn);
+    }
+
+    public function testHighlightAttributeChangesOption(): void
+    {
+        $config = (new HtmlDiffConfig())->withHighlightAttributeChanges();
+        $result = HtmlDiff::create('<a href="http://a.com">link</a>', '<a href="http://b.com">link</a>', $config)->build();
+
+        self::assertSame('<a href="http://b.com" class="diffmod">link</a>', $result);
     }
 }

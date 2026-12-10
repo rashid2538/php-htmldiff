@@ -134,6 +134,10 @@ final class Matcher
             $matchLengthAt = $newMatchLengthAt;
         }
 
+        if ($bestMatchSize === 1 && preg_match('/^\s+$/u', $oldWords[$bestMatchInOld]) === 1) {
+            return null;
+        }
+
         return $bestMatchSize > 0
             ? new MatchBlock($bestMatchInOld, $bestMatchInNew, $bestMatchSize)
             : null;

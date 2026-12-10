@@ -19,6 +19,7 @@ final readonly class HtmlDiffConfig
         public string $deleteClass = 'diffdel',
         public string $modifyClass = 'diffmod',
         public string $modTagClass = 'mod',
+        public bool $highlightAttributeChanges = false,
         public array $specialCaseOpeningTagPatterns = [
             '/^<strong(?:\s|>)/i',
             '/^<b(?:\s|>)/i',
@@ -64,6 +65,7 @@ final readonly class HtmlDiffConfig
             deleteClass: $this->deleteClass,
             modifyClass: $this->modifyClass,
             modTagClass: $this->modTagClass,
+            highlightAttributeChanges: $this->highlightAttributeChanges,
             specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
             specialCaseClosingTags: $this->specialCaseClosingTags,
         );
@@ -78,6 +80,7 @@ final readonly class HtmlDiffConfig
             deleteClass: $this->deleteClass,
             modifyClass: $this->modifyClass,
             modTagClass: $this->modTagClass,
+            highlightAttributeChanges: $this->highlightAttributeChanges,
             specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
             specialCaseClosingTags: $this->specialCaseClosingTags,
         );
@@ -96,6 +99,22 @@ final readonly class HtmlDiffConfig
             deleteClass: $deleteClass ?? $this->deleteClass,
             modifyClass: $modifyClass ?? $this->modifyClass,
             modTagClass: $modTagClass ?? $this->modTagClass,
+            highlightAttributeChanges: $this->highlightAttributeChanges,
+            specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
+            specialCaseClosingTags: $this->specialCaseClosingTags,
+        );
+    }
+
+    public function withHighlightAttributeChanges(bool $highlightAttributeChanges = true): self
+    {
+        return new self(
+            encoding: $this->encoding,
+            extractBody: $this->extractBody,
+            insertClass: $this->insertClass,
+            deleteClass: $this->deleteClass,
+            modifyClass: $this->modifyClass,
+            modTagClass: $this->modTagClass,
+            highlightAttributeChanges: $highlightAttributeChanges,
             specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
             specialCaseClosingTags: $this->specialCaseClosingTags,
         );
