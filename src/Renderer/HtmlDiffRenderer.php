@@ -97,22 +97,22 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
 
             $firstWord = $words[0];
 
-                if ($this->matchesSpecialCaseOpeningTag($firstWord)) {
-                    $specialCaseTagInjection = '<ins class="' . $this->config->modTagClass . '">';
-                    $openModTags++;
-                    if ($tag === 'del') {
-                        array_shift($words);
-                    }
-                } elseif (in_array($firstWord, $this->config->specialCaseClosingTags, true)) {
-                    if ($openModTags > 0) {
-                        $specialCaseTagInjection = '</ins>';
-                        $specialCaseTagInjectionIsBefore = true;
-                        $openModTags--;
-                    }
-                    if ($tag === 'del') {
-                        array_shift($words);
-                    }
+            if ($this->matchesSpecialCaseOpeningTag($firstWord)) {
+                $specialCaseTagInjection = '<ins class="' . $this->config->modTagClass . '">';
+                $openModTags++;
+                if ($tag === 'del') {
+                    array_shift($words);
                 }
+            } elseif (in_array($firstWord, $this->config->specialCaseClosingTags, true)) {
+                if ($openModTags > 0) {
+                    $specialCaseTagInjection = '</ins>';
+                    $specialCaseTagInjectionIsBefore = true;
+                    $openModTags--;
+                }
+                if ($tag === 'del') {
+                    array_shift($words);
+                }
+            }
 
             if ($words === [] && $specialCaseTagInjection === '') {
                 break;
