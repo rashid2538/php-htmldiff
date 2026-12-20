@@ -41,7 +41,7 @@ flowchart LR
 | **HTML5 & Raw-Text Safe** | Treats comments (`<!-- ... -->`), `<script>`, `<style>`, `<textarea>`, and void tags (`<br>`, `<img>`, `<hr>`) safely. |
 | **Multibyte & UTF-8 Ready** | Full support for accented characters, CJK scripts, emojis, and HTML entities (`&amp;`, `&#169;`). |
 | **Zero Runtime Dependencies** | Built exclusively on standard PHP 8.2+ features. |
-| **Table-Aware Diffing** | Tables are compared row by row: added/removed rows are marked as whole rows (`<tr class="diffins">` / `<tr class="diffdel">`) and edited rows are diffed cell by cell, including nested tables. |
+| **Table-Aware Diffing** | Tables are compared row by row: added/removed rows are marked as whole rows (`<tr class="diffins">` / `<tr class="diffdel">`) edited rows are diffed cell by cell, and added/removed columns are marked in every row (`<td class="diffins">` / `<td class="diffdel">`), including nested tables. |
 | **Immutable Configuration** | Customize CSS classes, encoding, and `<body>` extraction via `HtmlDiffConfig`. |
 | **Diff Statistics** | Inspect `hasDifferences()` and `getStats()` (`DiffStats`) without parsing the output HTML. |
 | **Backward Compatible** | Preserves the legacy global `\HtmlDiff` class and method signatures for seamless upgrades. |

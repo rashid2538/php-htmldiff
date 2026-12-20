@@ -10,7 +10,14 @@ use Suhlma\HtmlDiff\Tokenizer\HtmlTokenizer;
 
 /**
  * Diffs two `<table>` tokens row by row: rows are aligned by text similarity, paired rows are
- * diffed cell by cell, and unpaired rows are marked as whole inserted/deleted rows.
+ * diffed cell by cell, and unpaired rows are marked as whole inserted/deleted rows. When paired
+ * rows have different column counts, columns are aligned once per table so added/removed
+ * columns show up consistently in every row.
+ *
+ * @phpstan-type Cell array{start: int, end: int, words: list<string>}
+ * @phpstan-type Row array{start: int, end: int, cells: list<Cell>, words: list<string>}
+ * @phpstan-type Table array{open: string, close: string, tokens: list<string>, rows: list<Row>}
+ * @phpstan-type Entry array{?int, ?int}
  */
 final class TableDiffer
 {
@@ -31,26 +38,15 @@ final class TableDiffer
     {
         $old = $this->parse($oldTable);
         $new = $this->parse($newTable);
+        $sequence = $this->toSequence($this->alignRows($old['rows'], $new['rows']), count($old['rows']), count($new['rows']));
+        $columnMaps = $this->alignColumns($old['rows'], $new['rows'], $sequence);
 
-        // Ordered alignment: [old, new] pair, [old, null] deleted, [null, new] inserted.
-        $sequence = [];
         $positionOfNew = [];
-        $i = 0;
-        $j = 0;
-        foreach ([...$this->alignRows($old['rows'], $new['rows']), [count($old['rows']), count($new['rows'])]] as [$pairOld, $pairNew]) {
-            for (; $i < $pairOld; $i++) {
-                $sequence[] = [$i, null];
-            }
-            for (; $j < $pairNew; $j++) {
-                $positionOfNew[$j] = count($sequence);
-                $sequence[] = [null, $j];
-            }
-            if ($pairOld < count($old['rows'])) {
-                $positionOfNew[$j] = count($sequence);
-                $sequence[] = [$i++, $j++];
+        foreach ($sequence as $position => [, $newRow]) {
+            if ($newRow !== null) {
+                $positionOfNew[$newRow] = $position;
             }
         }
-
         $rowStarts = [];
         foreach ($new['rows'] as $index => $row) {
             $rowStarts[$row['start']] = $index;
@@ -68,7 +64,7 @@ final class TableDiffer
             }
             $index = $rowStarts[$t];
             for (; $cursor <= $positionOfNew[$index]; $cursor++) {
-                $output .= $this->renderAligned($old, $new, $sequence[$cursor]);
+                $output .= $this->renderAligned($old, $new, $sequence[$cursor], $columnMaps);
             }
             $t = $new['rows'][$index]['end'] - 1;
             $lastRowEnd = strlen($output);
@@ -77,35 +73,13 @@ final class TableDiffer
         // Deleted rows after the last new row go right after it (inside the same row group).
         $trailing = '';
         for (; $cursor < count($sequence); $cursor++) {
-            $trailing .= $this->renderAligned($old, $new, $sequence[$cursor]);
+            $trailing .= $this->renderAligned($old, $new, $sequence[$cursor], $columnMaps);
         }
         $output = $lastRowEnd === null
             ? $output . $trailing
             : substr($output, 0, $lastRowEnd) . $trailing . substr($output, $lastRowEnd);
 
         return $output . $new['close'];
-    }
-
-    /**
-     * @param array{open: string, close: string, tokens: list<string>, rows: list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}>} $old
-     * @param array{open: string, close: string, tokens: list<string>, rows: list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}>} $new
-     * @param array{?int, ?int} $entry
-     */
-    private function renderAligned(array $old, array $new, array $entry): string
-    {
-        [$oldRow, $newRow] = $entry;
-
-        if ($oldRow !== null && $newRow !== null) {
-            return $this->renderPairedRow($old['tokens'], $old['rows'][$oldRow], $new['tokens'], $new['rows'][$newRow]);
-        }
-        if ($oldRow !== null) {
-            return $this->renderWholeRow($old['tokens'], $old['rows'][$oldRow], deleted: true);
-        }
-        if ($newRow !== null) {
-            return $this->renderWholeRow($new['tokens'], $new['rows'][$newRow], deleted: false);
-        }
-
-        return '';
     }
 
     public function renderWhole(string $table, bool $deleted): string
@@ -132,7 +106,131 @@ final class TableDiffer
     }
 
     /**
-     * @return array{open: string, close: string, tokens: list<string>, rows: list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}>}
+     * Turns ordered pairs into a full ordered sequence: [old, new] pair, [old, null] deleted,
+     * [null, new] inserted. Unpaired old items come before unpaired new items in each gap.
+     *
+     * @param list<array{int, int}> $pairs
+     *
+     * @return list<Entry>
+     */
+    private function toSequence(array $pairs, int $oldCount, int $newCount): array
+    {
+        $sequence = [];
+        $i = 0;
+        $j = 0;
+
+        foreach ([...$pairs, [$oldCount, $newCount]] as [$pairOld, $pairNew]) {
+            for (; $i < $pairOld; $i++) {
+                $sequence[] = [$i, null];
+            }
+            for (; $j < $pairNew; $j++) {
+                $sequence[] = [null, $j];
+            }
+            if ($pairOld < $oldCount) {
+                $sequence[] = [$i++, $j++];
+            }
+        }
+
+        return $sequence;
+    }
+
+    /**
+     * For every (old column count, new column count) combination among paired rows, aligns the
+     * columns once using the cell similarity summed over all those rows.
+     *
+     * ponytail: cells are counted, colspan/rowspan are ignored; tables using spans fall back to
+     * per-count alignment, which can misplace cells in spanned rows.
+     *
+     * @param list<Row> $oldRows
+     * @param list<Row> $newRows
+     * @param list<Entry> $sequence
+     *
+     * @return array<string, list<Entry>>
+     */
+    private function alignColumns(array $oldRows, array $newRows, array $sequence): array
+    {
+        $groups = [];
+        foreach ($sequence as [$oldRow, $newRow]) {
+            if ($oldRow === null || $newRow === null) {
+                continue;
+            }
+            $oldCount = count($oldRows[$oldRow]['cells']);
+            $newCount = count($newRows[$newRow]['cells']);
+            if ($oldCount !== $newCount) {
+                $groups[$oldCount . ':' . $newCount][] = [$oldRows[$oldRow]['cells'], $newRows[$newRow]['cells']];
+            }
+        }
+
+        $maps = [];
+        foreach ($groups as $key => $rowPairs) {
+            $oldCount = count($rowPairs[0][0]);
+            $newCount = count($rowPairs[0][1]);
+            $similarity = function (int $i, int $j) use ($rowPairs): float {
+                $sum = 0.0;
+                foreach ($rowPairs as [$oldCells, $newCells]) {
+                    $sum += $this->similarity($oldCells[$i]['words'], $newCells[$j]['words']);
+                }
+
+                return $sum / count($rowPairs);
+            };
+            $shapeSimilarity = function (int $i, int $j) use ($rowPairs): float {
+                $sum = 0.0;
+                foreach ($rowPairs as [$oldCells, $newCells]) {
+                    $sum += $this->shape($oldCells[$i]['words']) === $this->shape($newCells[$j]['words']) ? 1.0 : 0.0;
+                }
+
+                return $sum / count($rowPairs);
+            };
+
+            $maps[$key] = $this->toSequence(
+                $this->alignBySimilarity($oldCount, $newCount, $similarity, $shapeSimilarity),
+                $oldCount,
+                $newCount,
+            );
+        }
+
+        return $maps;
+    }
+
+    /**
+     * Coarse cell type used to place edited cells when columns were added or removed.
+     *
+     * @param list<string> $words
+     */
+    private function shape(array $words): string
+    {
+        if ($words === []) {
+            return 'empty';
+        }
+
+        return preg_match('/^[\d\s.,:%+\-\/€$£¥]+$/u', implode(' ', $words)) === 1 ? 'number' : 'text';
+    }
+
+    /**
+     * @param Table $old
+     * @param Table $new
+     * @param Entry $entry
+     * @param array<string, list<Entry>> $columnMaps
+     */
+    private function renderAligned(array $old, array $new, array $entry, array $columnMaps): string
+    {
+        [$oldRow, $newRow] = $entry;
+
+        if ($oldRow !== null && $newRow !== null) {
+            return $this->renderPairedRow($old['tokens'], $old['rows'][$oldRow], $new['tokens'], $new['rows'][$newRow], $columnMaps);
+        }
+        if ($oldRow !== null) {
+            return $this->renderWholeRow($old['tokens'], $old['rows'][$oldRow], deleted: true);
+        }
+        if ($newRow !== null) {
+            return $this->renderWholeRow($new['tokens'], $new['rows'][$newRow], deleted: false);
+        }
+
+        return '';
+    }
+
+    /**
+     * @return Table
      */
     private function parse(string $table): array
     {
@@ -163,7 +261,7 @@ final class TableDiffer
     /**
      * @param list<string> $tokens
      *
-     * @return list<array{start: int, end: int}>
+     * @return list<Cell>
      */
     private function findCells(array $tokens, int $from, int $rowEnd): array
     {
@@ -172,7 +270,7 @@ final class TableDiffer
         for ($i = $from; $i < $rowEnd; $i++) {
             if ($this->tokenizer->isTagNamed($tokens[$i], 'td', opening: true) || $this->tokenizer->isTagNamed($tokens[$i], 'th', opening: true)) {
                 $end = min($rowEnd, $this->findEnd($tokens, $i, ['td', 'th'], ['td', 'th', 'tr', 'tbody', 'thead', 'tfoot']));
-                $cells[] = ['start' => $i, 'end' => $end];
+                $cells[] = ['start' => $i, 'end' => $end, 'words' => $this->words(array_slice($tokens, $i, $end - $i))];
                 $i = $end - 1;
             }
         }
@@ -221,12 +319,11 @@ final class TableDiffer
     }
 
     /**
-     * Identical leading/trailing rows are paired directly; the rows in between are aligned by a
-     * weighted LCS (maximise total similarity of pairs above the threshold), and leftover rows are
-     * paired positionally where the gaps between pairs have equal length (edited rows).
+     * Identical leading/trailing rows are paired directly; the rows in between are aligned by
+     * similarity (see alignBySimilarity()).
      *
-     * @param list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}> $oldRows
-     * @param list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}> $newRows
+     * @param list<Row> $oldRows
+     * @param list<Row> $newRows
      *
      * @return list<array{int, int}>
      */
@@ -250,7 +347,8 @@ final class TableDiffer
 
         $oldMiddle = array_slice($oldRows, $prefix, $n - $prefix - $suffix);
         $newMiddle = array_slice($newRows, $prefix, $m - $prefix - $suffix);
-        foreach ($this->alignBySimilarity($oldMiddle, $newMiddle) as [$i, $j]) {
+        $similarity = fn (int $i, int $j): float => $this->similarity($oldMiddle[$i]['words'], $newMiddle[$j]['words']);
+        foreach ($this->alignBySimilarity(count($oldMiddle), count($newMiddle), $similarity) as [$i, $j]) {
             $pairs[] = [$i + $prefix, $j + $prefix];
         }
 
@@ -262,18 +360,20 @@ final class TableDiffer
     }
 
     /**
-     * ponytail: O(rows_old × rows_new) matrix, capped at MAX_SIMILARITY_CELLS; past that, rows
-     * are only paired positionally. Swap in a linear-space alignment if huge rewritten tables matter.
+     * Weighted LCS: maximise the total similarity of pairs above the threshold. Leftover items in
+     * each gap between pairs are then paired positionally when the gap has equal length (edits).
+     * With $gapScore, unequal gaps are paired too, at the offset with the highest total score.
      *
-     * @param list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}> $oldRows
-     * @param list<array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>}> $newRows
+     * ponytail: O(n × m) matrix, capped at MAX_SIMILARITY_CELLS; past that, items are only paired
+     * positionally. Swap in a linear-space alignment if huge rewritten tables matter.
+     *
+     * @param Closure(int, int): float $similarity
+     * @param (Closure(int, int): float)|null $gapScore
      *
      * @return list<array{int, int}>
      */
-    private function alignBySimilarity(array $oldRows, array $newRows): array
+    private function alignBySimilarity(int $n, int $m, Closure $similarity, ?Closure $gapScore = null): array
     {
-        $n = count($oldRows);
-        $m = count($newRows);
         $anchors = [];
 
         if ($n * $m <= self::MAX_SIMILARITY_CELLS) {
@@ -282,7 +382,7 @@ final class TableDiffer
 
             for ($i = $n - 1; $i >= 0; $i--) {
                 for ($j = $m - 1; $j >= 0; $j--) {
-                    $sim[$i][$j] = $this->similarity($oldRows[$i]['words'], $newRows[$j]['words']);
+                    $sim[$i][$j] = $similarity($i, $j);
                     $best = max($score[$i + 1][$j], $score[$i][$j + 1]);
                     if ($sim[$i][$j] >= self::SIMILARITY_THRESHOLD) {
                         $best = max($best, $score[$i + 1][$j + 1] + $sim[$i][$j]);
@@ -306,10 +406,10 @@ final class TableDiffer
         $prevOld = 0;
         $prevNew = 0;
         foreach ([...$anchors, [$n, $m]] as [$i, $j]) {
-            if ($i - $prevOld === $j - $prevNew) {
-                for ($k = 0; $k < $i - $prevOld; $k++) {
-                    $pairs[] = [$prevOld + $k, $prevNew + $k];
-                }
+            $oldGap = $i - $prevOld;
+            $newGap = $j - $prevNew;
+            if ($oldGap === $newGap || ($gapScore !== null && $oldGap > 0 && $newGap > 0)) {
+                array_push($pairs, ...$this->pairGap($prevOld, $oldGap, $prevNew, $newGap, $gapScore));
             }
             if ($i < $n) {
                 $pairs[] = [$i, $j];
@@ -322,7 +422,44 @@ final class TableDiffer
     }
 
     /**
-     * Dice coefficient over the rows' words.
+     * Pairs the shorter side of a gap with a contiguous run of the longer side, at the offset
+     * with the highest total $gapScore (the first offset on ties, or always offset 0 without one).
+     *
+     * @param (Closure(int, int): float)|null $gapScore
+     *
+     * @return list<array{int, int}>
+     */
+    private function pairGap(int $oldStart, int $oldGap, int $newStart, int $newGap, ?Closure $gapScore): array
+    {
+        $length = min($oldGap, $newGap);
+        $bestOffset = 0;
+        $bestScore = -1.0;
+
+        for ($offset = 0; $gapScore !== null && $offset <= abs($oldGap - $newGap); $offset++) {
+            $total = 0.0;
+            for ($k = 0; $k < $length; $k++) {
+                $total += $oldGap < $newGap
+                    ? $gapScore($oldStart + $k, $newStart + $offset + $k)
+                    : $gapScore($oldStart + $offset + $k, $newStart + $k);
+            }
+            if ($total > $bestScore) {
+                $bestScore = $total;
+                $bestOffset = $offset;
+            }
+        }
+
+        $pairs = [];
+        for ($k = 0; $k < $length; $k++) {
+            $pairs[] = $oldGap < $newGap
+                ? [$oldStart + $k, $newStart + $bestOffset + $k]
+                : [$oldStart + $bestOffset + $k, $newStart + $k];
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * Dice coefficient over two word lists.
      *
      * @param list<string> $a
      * @param list<string> $b
@@ -347,11 +484,12 @@ final class TableDiffer
 
     /**
      * @param list<string> $oldTokens
-     * @param array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>} $oldRow
+     * @param Row $oldRow
      * @param list<string> $newTokens
-     * @param array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>} $newRow
+     * @param Row $newRow
+     * @param array<string, list<Entry>> $columnMaps
      */
-    private function renderPairedRow(array $oldTokens, array $oldRow, array $newTokens, array $newRow): string
+    private function renderPairedRow(array $oldTokens, array $oldRow, array $newTokens, array $newRow, array $columnMaps): string
     {
         $oldHtml = implode('', array_slice($oldTokens, $oldRow['start'], $oldRow['end'] - $oldRow['start']));
         $newHtml = implode('', array_slice($newTokens, $newRow['start'], $newRow['end'] - $newRow['start']));
@@ -359,19 +497,23 @@ final class TableDiffer
             return $newHtml;
         }
 
-        if (count($oldRow['cells']) !== count($newRow['cells'])) {
-            // ponytail: column added/removed falls back to the general diff of the row contents;
-            // align cells by similarity if column changes need cleaner output.
-            $close = $this->closingTag($newTokens, $newRow);
+        $columns = $columnMaps[count($oldRow['cells']) . ':' . count($newRow['cells'])] ?? null;
+        if ($columns !== null) {
+            $output = $newTokens[$newRow['start']];
+            foreach ($columns as [$oldCell, $newCell]) {
+                if ($oldCell !== null && $newCell !== null) {
+                    $output .= $this->renderPairedCell($oldTokens, $oldRow['cells'][$oldCell], $newTokens, $newRow['cells'][$newCell]);
+                } elseif ($oldCell !== null) {
+                    $output .= $this->renderWholeCell($oldTokens, $oldRow['cells'][$oldCell], deleted: true, markCell: true);
+                } elseif ($newCell !== null) {
+                    $output .= $this->renderWholeCell($newTokens, $newRow['cells'][$newCell], deleted: false, markCell: true);
+                }
+            }
 
-            return $newTokens[$newRow['start']]
-                . ($this->diffFragment)(
-                    $this->inner($oldTokens, $oldRow['start'], $oldRow['end']),
-                    $this->inner($newTokens, $newRow['start'], $newRow['end']),
-                )
-                . $close;
+            return $output . $this->closingTag($newTokens, $newRow);
         }
 
+        // Same column count: keep the new row's tokens (including whitespace between cells).
         $output = '';
         $cellIndex = 0;
         for ($i = $newRow['start']; $i < $newRow['end']; $i++) {
@@ -380,13 +522,7 @@ final class TableDiffer
                 $output .= $newTokens[$i];
                 continue;
             }
-            $oldCell = $oldRow['cells'][$cellIndex];
-            $output .= $newTokens[$i]
-                . ($this->diffFragment)(
-                    $this->inner($oldTokens, $oldCell['start'], $oldCell['end']),
-                    $this->inner($newTokens, $cell['start'], $cell['end']),
-                )
-                . $this->closingTag($newTokens, $cell);
+            $output .= $this->renderPairedCell($oldTokens, $oldRow['cells'][$cellIndex], $newTokens, $cell);
             $i = $cell['end'] - 1;
             $cellIndex++;
         }
@@ -396,7 +532,7 @@ final class TableDiffer
 
     /**
      * @param list<string> $tokens
-     * @param array{start: int, end: int, cells: list<array{start: int, end: int}>, words: list<string>} $row
+     * @param Row $row
      */
     private function renderWholeRow(array $tokens, array $row, bool $deleted): string
     {
@@ -410,15 +546,45 @@ final class TableDiffer
                 $output .= $tokens[$i];
                 continue;
             }
-            $content = $this->inner($tokens, $cell['start'], $cell['end']);
-            $output .= $tokens[$i]
-                . ($deleted ? ($this->diffFragment)($content, '') : ($this->diffFragment)('', $content))
-                . $this->closingTag($tokens, $cell);
+            $output .= $this->renderWholeCell($tokens, $cell, $deleted, markCell: false);
             $i = $cell['end'] - 1;
             $cellIndex++;
         }
 
         return $output;
+    }
+
+    /**
+     * @param list<string> $oldTokens
+     * @param Cell $oldCell
+     * @param list<string> $newTokens
+     * @param Cell $newCell
+     */
+    private function renderPairedCell(array $oldTokens, array $oldCell, array $newTokens, array $newCell): string
+    {
+        return $newTokens[$newCell['start']]
+            . ($this->diffFragment)(
+                $this->inner($oldTokens, $oldCell['start'], $oldCell['end']),
+                $this->inner($newTokens, $newCell['start'], $newCell['end']),
+            )
+            . $this->closingTag($newTokens, $newCell);
+    }
+
+    /**
+     * @param list<string> $tokens
+     * @param Cell $cell
+     */
+    private function renderWholeCell(array $tokens, array $cell, bool $deleted, bool $markCell): string
+    {
+        $open = $tokens[$cell['start']];
+        if ($markCell) {
+            $open = $this->tokenizer->addClassToOpeningTag($open, $deleted ? $this->config->deleteClass : $this->config->insertClass);
+        }
+        $content = $this->inner($tokens, $cell['start'], $cell['end']);
+
+        return $open
+            . ($deleted ? ($this->diffFragment)($content, '') : ($this->diffFragment)('', $content))
+            . $this->closingTag($tokens, $cell);
     }
 
     /**

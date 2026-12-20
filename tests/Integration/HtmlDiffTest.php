@@ -364,6 +364,39 @@ final class HtmlDiffTest extends TestCase
         }
     }
 
+    public function testTableColumnInsertedOrRemovedIsAlignedAcrossRows(): void
+    {
+        $old = '<table><tr><th>Name</th><th>Price</th></tr><tr><td>Apple</td><td>1</td></tr><tr><td>Pear</td><td>2</td></tr></table>';
+        $new = '<table><tr><th>Name</th><th>Colour</th><th>Price</th></tr><tr><td>Apple</td><td>Red</td><td>1</td></tr><tr><td>Pear</td><td>Green</td><td>2</td></tr></table>';
+
+        self::assertSame(
+            '<table><tr><th>Name</th><th class="diffins"><ins class="diffins">Colour</ins></th><th>Price</th></tr>'
+            . '<tr><td>Apple</td><td class="diffins"><ins class="diffins">Red</ins></td><td>1</td></tr>'
+            . '<tr><td>Pear</td><td class="diffins"><ins class="diffins">Green</ins></td><td>2</td></tr></table>',
+            HtmlDiff::create($old, $new)->build(),
+        );
+
+        self::assertSame(
+            '<table><tr><th>Name</th><th class="diffdel"><del class="diffdel">Colour</del></th><th>Price</th></tr>'
+            . '<tr><td>Apple</td><td class="diffdel"><del class="diffdel">Red</del></td><td>1</td></tr>'
+            . '<tr><td>Pear</td><td class="diffdel"><del class="diffdel">Green</del></td><td>2</td></tr></table>',
+            HtmlDiff::create($new, $old)->build(),
+        );
+    }
+
+    public function testTableColumnChangeCombinedWithCellEdit(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tr><td>Apple</td><td>1</td></tr></table>',
+            '<table><tr><td>Apple</td><td>Red</td><td>3</td></tr></table>',
+        )->build();
+
+        self::assertSame(
+            '<table><tr><td>Apple</td><td class="diffins"><ins class="diffins">Red</ins></td><td><del class="diffmod">1</del><ins class="diffmod">3</ins></td></tr></table>',
+            $result,
+        );
+    }
+
     public function testRandomStructuralDiffsAreWellNestedAndKeepNewText(): void
     {
         mt_srand(20261220);
@@ -411,8 +444,9 @@ final class HtmlDiffTest extends TestCase
 
     private static function mutate(string $html): string
     {
-        return match (mt_rand(0, 3)) {
+        return match (mt_rand(0, 4)) {
             0 => (string) preg_replace('/\bbeta\b/', 'zeta', $html, 1),
+            4 => (string) preg_replace('/<tr><td>/', '<tr><td>new cell</td><td>', $html),
             1 => (string) preg_replace('/<tr>.*?<\/tr>/', '', $html, 1),
             2 => (string) preg_replace('/<\/li>/', '</li><li>new item</li>', $html, 1),
             default => (string) preg_replace('/<(\/?)p>/', '<$1h2>', $html),
