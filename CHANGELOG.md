@@ -2,7 +2,7 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-20
 
 ### Added
 - Column-aware table diffing: when paired rows have different column counts, columns are aligned once per table (cell similarity summed over all affected rows), so an added or removed column renders as `<td class="diffins">` / `<td class="diffdel">` in every row, while the remaining cells are still diffed cell by cell. Previously such rows fell back to a general diff of the whole row.

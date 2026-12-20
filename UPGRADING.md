@@ -1,3 +1,7 @@
+# Upgrading to 2.3
+
+No API changes. When a table's column count changes, added/removed columns are now marked per cell (`<td class="diffins">` / `<td class="diffdel">`) instead of the row being diffed as a whole.
+
 # Upgrading to 2.2
 
 2.2 has no API changes, but the diff **markup** changes in some cases. Update any assertions or CSS that depend on the exact output:
