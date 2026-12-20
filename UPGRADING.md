@@ -1,3 +1,7 @@
+# Upgrading to 2.4
+
+No breaking changes. Move detection is opt-in via `HtmlDiffConfig::withDetectMoves()`; output is unchanged unless you enable it. If you construct `HtmlDiffConfig` positionally, the new `detectMoves` and `moveClass` parameters come last.
+
 # Upgrading to 2.3
 
 No API changes. When a table's column count changes, added/removed columns are now marked per cell (`<td class="diffins">` / `<td class="diffdel">`) instead of the row being diffed as a whole.

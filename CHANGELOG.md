@@ -2,7 +2,7 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
-## [Unreleased]
+## [2.4.0] - 2026-12-20
 
 ### Added
 - `HtmlDiffConfig::$detectMoves` (`withDetectMoves()`, off by default) links content that was deleted in one place and inserted unchanged in another (at least 3 words, compared by letters and digits): both sides keep their normal `<del>`/`<ins>` classes plus `HtmlDiffConfig::$moveClass` (`diffmove`, also settable via `withCssClasses(moveClass: ...)`) and a shared `data-move="N"` id. Works for pure insertions/deletions and for either side of a replacement.
