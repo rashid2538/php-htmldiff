@@ -364,6 +364,66 @@ final class HtmlDiffTest extends TestCase
         }
     }
 
+    public function testRandomStructuralDiffsAreWellNestedAndKeepNewText(): void
+    {
+        mt_srand(20261220);
+
+        for ($i = 0; $i < 300; $i++) {
+            $old = self::randomHtml();
+            $new = mt_rand(0, 1) === 1 ? self::randomHtml() : self::mutate($old);
+            $result = HtmlDiff::create($old, $new)->build();
+
+            self::assertTrue(self::isWellNested($result), "Misnested output for {$old} -> {$new}: {$result}");
+
+            // Dropping every <del> must leave exactly the new document's text.
+            $withoutDeleted = (string) preg_replace('/<del\b[^>]*>.*?<\/del>/s', '', $result);
+            self::assertSame(self::text($new), self::text($withoutDeleted), "Text mismatch for {$old} -> {$new}: {$result}");
+        }
+    }
+
+    private static function randomHtml(int $depth = 0): string
+    {
+        $words = ['alpha', 'beta', 'gamma', 'delta', 'x', 'y'];
+        $tags = ['p', 'div', 'strong', 'em', 'b', 'h2', 'a', 'ul', 'table'];
+        $html = '';
+
+        for ($n = mt_rand(1, 3); $n > 0; $n--) {
+            if ($depth >= 3 || mt_rand(0, 2) !== 0) {
+                $html .= $words[array_rand($words)] . ' ';
+                continue;
+            }
+            $tag = $tags[array_rand($tags)];
+            $html .= match ($tag) {
+                'table' => '<table>' . implode('', array_map(
+                    static fn (): string => '<tr><td>' . self::randomHtml($depth + 2) . '</td><td>' . $words[array_rand($words)] . '</td></tr>',
+                    range(1, mt_rand(1, 3)),
+                )) . '</table>',
+                'ul' => '<ul>' . implode('', array_map(
+                    static fn (): string => '<li>' . self::randomHtml($depth + 2) . '</li>',
+                    range(1, mt_rand(1, 3)),
+                )) . '</ul>',
+                default => "<{$tag}>" . self::randomHtml($depth + 1) . "</{$tag}>",
+            };
+        }
+
+        return $html;
+    }
+
+    private static function mutate(string $html): string
+    {
+        return match (mt_rand(0, 3)) {
+            0 => (string) preg_replace('/\bbeta\b/', 'zeta', $html, 1),
+            1 => (string) preg_replace('/<tr>.*?<\/tr>/', '', $html, 1),
+            2 => (string) preg_replace('/<\/li>/', '</li><li>new item</li>', $html, 1),
+            default => (string) preg_replace('/<(\/?)p>/', '<$1h2>', $html),
+        };
+    }
+
+    private static function text(string $html): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags((string) preg_replace('/<[^>]+>/', ' $0 ', $html))));
+    }
+
     private static function isWellNested(string $html): bool
     {
         preg_match_all('/<(\/?)([a-z][a-z0-9]*)[^>]*?(\/?)>/i', $html, $matches, PREG_SET_ORDER);

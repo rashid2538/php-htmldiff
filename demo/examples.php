@@ -45,6 +45,18 @@ $examples = [
         '<p>Café &amp; Bakery — Price: €10 <br/> Status: Open 🚀</p>',
         '<p>Café &amp; Bistro — Price: €12 <br/> Status: Open 🎉</p>',
     ],
+    '9. Table Rows (added, removed, edited cells)' => [
+        '<table><tr><td>A-100</td><td>Espresso beans</td><td>€12</td></tr><tr><td>A-200</td><td>Milk frother</td><td>€35</td></tr><tr><td>A-300</td><td>Cup set</td><td>€24</td></tr></table>',
+        '<table><tr><td>A-100</td><td>Espresso beans</td><td>€14</td></tr><tr><td>A-300</td><td>Cup set</td><td>€24</td></tr><tr><td>A-400</td><td>Pour-over kettle</td><td>€49</td></tr></table>',
+    ],
+    '10. Changed Image Source' => [
+        '<p>Logo: <img src="logo-v1.png" alt="Logo"></p>',
+        '<p>Logo: <img src="logo-v2.png" alt="Logo"></p>',
+    ],
+    '11. Changed Tag Type' => [
+        '<p>Quarterly results</p>',
+        '<h2>Quarterly results</h2>',
+    ],
 ];
 
 foreach ($examples as $title => [$old, $new]) {

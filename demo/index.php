@@ -58,6 +58,34 @@ HTML,
         'old' => "<article>\n  <h2>Release Notes v1.0</h2>\n  <p>Initial release providing basic HTML comparison.</p>\n  <ul>\n    <li>Supports PHP 5.3+</li>\n  </ul>\n</article>",
         'new' => "<article>\n  <h2>Release Notes v2.0</h2>\n  <p>Modernised release with PSR-4 architecture, strict typing, and bug fixes.</p>\n  <ul>\n    <li>Supports PHP 8.2+</li>\n    <li>Full PHPUnit &amp; PHPStan coverage</li>\n  </ul>\n</article>",
     ],
+    'tables' => [
+        'label' => 'Table Rows & Cells',
+        'old' => <<<'HTML'
+<table>
+  <thead><tr><th>SKU</th><th>Product</th><th>Price</th></tr></thead>
+  <tbody>
+    <tr><td>A-100</td><td>Espresso beans</td><td>€12</td></tr>
+    <tr><td>A-200</td><td>Milk frother</td><td>€35</td></tr>
+    <tr><td>A-300</td><td>Ceramic cup set</td><td>€24</td></tr>
+  </tbody>
+</table>
+HTML,
+        'new' => <<<'HTML'
+<table>
+  <thead><tr><th>SKU</th><th>Product</th><th>Price</th></tr></thead>
+  <tbody>
+    <tr><td>A-100</td><td>Espresso beans (1 kg)</td><td>€14</td></tr>
+    <tr><td>A-300</td><td>Ceramic cup set</td><td>€24</td></tr>
+    <tr><td>A-400</td><td>Pour-over kettle</td><td>€49</td></tr>
+  </tbody>
+</table>
+HTML,
+    ],
+    'images' => [
+        'label' => 'Images & Tag Changes',
+        'old' => '<p>Team logo: <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%228%22 fill=%22%23ef4444%22/%3E%3C/svg%3E" alt="Logo" width="48" height="48"></p>' . "\n" . '<p>Quarterly results</p>',
+        'new' => '<p>Team logo: <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2224%22 fill=%22%232563eb%22/%3E%3C/svg%3E" alt="New logo" width="48" height="48"></p>' . "\n" . '<h2>Quarterly results</h2>',
+    ],
     'edge' => [
         'label' => 'Edge Cases, Entities & Unicode',
         'old' => '<p>Café &amp; Bakery — €10 <br/> Status: Open 🚀</p>',
@@ -221,6 +249,15 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
         del.diffmod { background-color: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
         ins.mod { text-decoration: none; border-bottom: 2px dotted #ca8a04; }
         .diffmod { outline: 1px dashed #eab308; }
+        tr.diffins > td, tr.diffins > th { background-color: #f0fdf4; }
+        tr.diffdel > td, tr.diffdel > th { background-color: #fef2f2; }
+        table.diffins { outline: 2px solid #86efac; }
+        table.diffdel { outline: 2px solid #fca5a5; }
+        ins img { outline: 3px solid #22c55e; outline-offset: 2px; }
+        del img { outline: 3px solid #ef4444; outline-offset: 2px; opacity: 0.5; }
+        .legend-row { padding: 1px 6px; border-radius: 3px; }
+        .legend-row.diffins { background-color: #f0fdf4; border: 1px solid #86efac; }
+        .legend-row.diffdel { background-color: #fef2f2; border: 1px solid #fca5a5; }
         table { border-collapse: collapse; margin: 0.5rem 0; }
         td, th { border: 1px solid var(--border); padding: 0.4rem 0.6rem; }
     </style>
@@ -265,6 +302,8 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
                 <span><ins class="diffins">Added</ins></span>
                 <span><del class="diffdel">Deleted</del></span>
                 <span><del class="diffmod">Replaced</del> <ins class="diffmod">Updated</ins></span>
+                <span class="legend-row diffins">Table row added</span>
+                <span class="legend-row diffdel">Table row removed</span>
             </div>
             <div class="diff-preview">
                 <?= $diffResult ?>
