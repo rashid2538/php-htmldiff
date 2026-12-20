@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PHP HTML Diff — Interactive Playground</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #64748b;
+            --accent: #2563eb;
+            --accent-hover: #1d4ed8;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 2rem 1.5rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        h1 { margin: 0; font-size: 1.6rem; }
+        .subtitle { color: var(--muted); font-size: 0.95rem; margin: 0.25rem 0 0; }
+        .presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1.25rem;
+        }
+        .preset-link {
+            padding: 0.4rem 0.75rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            text-decoration: none;
+            font-size: 0.85rem;
+        }
+        .preset-link.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1rem;
+        }
+        .card h2 {
+            margin: 0 0 0.75rem;
+            font-size: 1rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        textarea {
+            width: 100%;
+            min-height: 220px;
+            padding: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.85rem;
+            resize: vertical;
+        }
+        .actions {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        button {
+            padding: 0.65rem 1.4rem;
+            border: none;
+            border-radius: 8px;
+            background: var(--accent);
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+        }
+        button:hover { background: var(--accent-hover); }
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            font-size: 0.85rem;
+            margin-bottom: 0.75rem;
+        }
+        .diff-preview {
+            padding: 1rem;
+            border: 1px dashed var(--border);
+            border-radius: 6px;
+            overflow-x: auto;
+        }
+        .raw-output {
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.82rem;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        /* Diff Highlighting Styles */
+        ins.diffins { background-color: #dcfce7; color: #166534; text-decoration: none; padding: 1px 2px; border-radius: 3px; }
+        del.diffdel { background-color: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
+        ins.diffmod { background-color: #fef9c3; color: #854d0e; text-decoration: none; padding: 1px 2px; border-radius: 3px; }
+        del.diffmod { background-color: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 1px 2px; border-radius: 3px; }
+        ins.mod { text-decoration: none; border-bottom: 2px dotted #ca8a04; }
+        .diffmod { outline: 1px dashed #eab308; }
+        tr.diffins > td, tr.diffins > th { background-color: #f0fdf4; }
+        tr.diffdel > td, tr.diffdel > th { background-color: #fef2f2; }
+        table.diffins { outline: 2px solid #86efac; }
+        table.diffdel { outline: 2px solid #fca5a5; }
+        ins img { outline: 3px solid #22c55e; outline-offset: 2px; }
+        del img { outline: 3px solid #ef4444; outline-offset: 2px; opacity: 0.5; }
+        .legend-row { padding: 1px 6px; border-radius: 3px; }
+        .static-note {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            font-size: 0.9rem;
+            margin: 0 0 1.25rem;
+        }
+        .static-note code { background: #dbeafe; padding: 1px 4px; border-radius: 4px; }
+        .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; color: var(--muted); cursor: pointer; }
+        /* Both halves of a move share data-move="N": tint them purple and show N. */
+        .diffmove { background-color: #ede9fe; color: #5b21b6; box-shadow: inset 0 -2px #8b5cf6; }
+        .diffmove::after {
+            content: attr(data-move);
+            font-size: 0.65em;
+            font-weight: 700;
+            vertical-align: super;
+            margin-left: 2px;
+            color: #7c3aed;
+        }
+        .legend-row.diffins { background-color: #f0fdf4; border: 1px solid #86efac; }
+        .legend-row.diffdel { background-color: #fef2f2; border: 1px solid #fca5a5; }
+        table { border-collapse: collapse; margin: 0.5rem 0; }
+        td, th { border: 1px solid var(--border); padding: 0.4rem 0.6rem; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>PHP HTML Diff Playground</h1>
+            <p class="subtitle">Compare two HTML snippets and inspect both the rendered diff and raw output.</p>
+        </div>
+    </header>
+
+            <p class="static-note">
+            This is a static preview of the bundled examples, rendered with the latest release of
+            <a href="https://github.com/rashid2538/php-htmldiff">rashid2538/php-htmldiff</a>.
+            To compare your own HTML, install it with <code>composer require rashid2538/php-htmldiff</code>
+            or clone the repository and run <code>php -S localhost:8080 -t demo</code>.
+        </p>
+    
+    <nav class="presets" aria-label="Example Presets">
+                    <a class="preset-link " href="index.html">
+                Multiple Simultaneous Changes (Showcase)            </a>
+                    <a class="preset-link " href="basic.html">
+                Basic HTML Comparison            </a>
+                    <a class="preset-link active" href="elements.html">
+                Added &amp; Removed Elements            </a>
+                    <a class="preset-link " href="attributes.html">
+                Modified HTML Attributes            </a>
+                    <a class="preset-link " href="nested.html">
+                Nested HTML Structures            </a>
+                    <a class="preset-link " href="document.html">
+                Real-World Document Comparison            </a>
+                    <a class="preset-link " href="tables.html">
+                Table Rows &amp; Cells            </a>
+                    <a class="preset-link " href="images.html">
+                Images &amp; Tag Changes            </a>
+                    <a class="preset-link " href="moves.html">
+                Moved Content            </a>
+                    <a class="preset-link " href="edge.html">
+                Edge Cases, Entities &amp; Unicode            </a>
+            </nav>
+
+    <form >
+        <div class="grid">
+            <div class="card">
+                <h2>Original HTML</h2>
+                <textarea name="old_html" aria-label="Original HTML" readonly>&lt;ul&gt;
+  &lt;li&gt;Item One&lt;/li&gt;
+  &lt;li&gt;Removed Item&lt;/li&gt;
+  &lt;li&gt;Item Three&lt;/li&gt;
+&lt;/ul&gt;</textarea>
+            </div>
+            <div class="card">
+                <h2>Modified HTML</h2>
+                <textarea name="new_html" aria-label="Modified HTML" readonly>&lt;ul&gt;
+  &lt;li&gt;Item One&lt;/li&gt;
+  &lt;li&gt;Item Three&lt;/li&gt;
+  &lt;li&gt;Added Item&lt;/li&gt;
+&lt;/ul&gt;</textarea>
+            </div>
+        </div>
+        <div class="actions">
+            <label class="toggle">
+                <input type="checkbox" name="detect_moves" value="1"  disabled>
+                Detect moved content
+            </label>
+                    </div>
+    </form>
+
+    <div class="grid">
+        <div class="card">
+            <h2>Rendered Diff Preview</h2>
+            <div class="legend">
+                <span><ins class="diffins">Added</ins></span>
+                <span><del class="diffdel">Deleted</del></span>
+                <span><del class="diffmod">Replaced</del> <ins class="diffmod">Updated</ins></span>
+                <span class="legend-row diffins">Table row added</span>
+                <span class="legend-row diffdel">Table row removed</span>
+                            </div>
+            <div class="diff-preview">
+                <ul>
+  <li>Item One</li>
+  <li class="diffmod"><del class="diffdel">Removed Item</del></li>
+  <li>Item Three</li>
+  <li class="diffmod"><ins class="diffins">Added Item</ins></li>
+</ul>            </div>
+        </div>
+        <div class="card">
+            <h2>Generated HTML Output</h2>
+            <pre class="raw-output"><code>&lt;ul&gt;
+  &lt;li&gt;Item One&lt;/li&gt;
+  &lt;li class=&quot;diffmod&quot;&gt;&lt;del class=&quot;diffdel&quot;&gt;Removed Item&lt;/del&gt;&lt;/li&gt;
+  &lt;li&gt;Item Three&lt;/li&gt;
+  &lt;li class=&quot;diffmod&quot;&gt;&lt;ins class=&quot;diffins&quot;&gt;Added Item&lt;/ins&gt;&lt;/li&gt;
+&lt;/ul&gt;</code></pre>
+        </div>
+    </div>
+</div>
+</body>
+</html>
