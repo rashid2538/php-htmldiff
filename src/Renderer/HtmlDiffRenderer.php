@@ -26,16 +26,14 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     {
         $output = '';
         $openModTags = 0;
-        /** @var list<string> $deletedOpenTags */
-        $deletedOpenTags = [];
 
         foreach ($operations as $operation) {
             $output .= match ($operation->action) {
                 DiffAction::Equal => $this->renderEqual($operation, $oldWords, $newWords),
-                DiffAction::Delete => $this->renderDelete($operation, $oldWords, $this->config->deleteClass, $openModTags, $deletedOpenTags),
-                DiffAction::Insert => $this->renderInsert($operation, $newWords, $this->config->insertClass, $openModTags, $deletedOpenTags),
-                DiffAction::Replace => $this->renderDelete($operation, $oldWords, $this->config->modifyClass, $openModTags, $deletedOpenTags)
-                    . $this->renderInsert($operation, $newWords, $this->config->modifyClass, $openModTags, $deletedOpenTags),
+                DiffAction::Delete => $this->renderDelete($operation, $oldWords, $this->config->deleteClass, $openModTags),
+                DiffAction::Insert => $this->renderInsert($operation, $newWords, $this->config->insertClass, $openModTags),
+                DiffAction::Replace => $this->renderDelete($operation, $oldWords, $this->config->modifyClass, $openModTags)
+                    . $this->renderInsert($operation, $newWords, $this->config->modifyClass, $openModTags),
             };
         }
 
@@ -44,7 +42,7 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
             $openModTags--;
         }
 
-        return $output;
+        return $this->fixWrapperNesting($output);
     }
 
     /**
@@ -72,51 +70,45 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
 
     /**
      * @param list<string> $newWords
-     * @param list<string> $deletedOpenTags
      */
     private function renderInsert(
         Operation $operation,
         array $newWords,
         string $cssClass,
         int &$openModTags,
-        array &$deletedOpenTags,
     ): string {
         $words = array_slice($newWords, $operation->startInNew, $operation->endInNew - $operation->startInNew);
 
-        return $this->insertTag('ins', $cssClass, $words, $openModTags, $deletedOpenTags);
+        return $this->insertTag('ins', $cssClass, $words, $openModTags);
     }
 
     /**
      * @param list<string> $oldWords
-     * @param list<string> $deletedOpenTags
      */
     private function renderDelete(
         Operation $operation,
         array $oldWords,
         string $cssClass,
         int &$openModTags,
-        array &$deletedOpenTags,
     ): string {
         $words = array_slice($oldWords, $operation->startInOld, $operation->endInOld - $operation->startInOld);
 
-        return $this->insertTag('del', $cssClass, $words, $openModTags, $deletedOpenTags);
+        return $this->insertTag('del', $cssClass, $this->stripUnbalancedStructuralTags($words), $openModTags);
     }
 
     /**
      * @param list<string> $words
-     * @param list<string> $deletedOpenTags
      */
     private function insertTag(
         string $tag,
         string $cssClass,
         array $words,
         int &$openModTags,
-        array &$deletedOpenTags,
     ): string {
         $result = '';
 
         while ($words !== []) {
-            $nonTags = $this->extractConsecutiveWords($words, extractTags: false);
+            $nonTags = $this->extractText($words);
             $specialCaseTagInjection = '';
             $specialCaseTagInjectionIsBefore = false;
 
@@ -149,22 +141,22 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
             }
 
             if ($specialCaseTagInjectionIsBefore) {
-                $workTags = $this->extractConsecutiveWords($words, extractTags: true);
-                if ($tag === 'del') {
-                    $workTags = $this->filterDeletedTags($workTags, $deletedOpenTags);
-                }
+                $workTags = $this->extractTagRun($words, $tag === 'del');
                 $result .= $specialCaseTagInjection . implode('', $workTags);
             } else {
-                $workTags = $this->extractConsecutiveWords($words, extractTags: true);
-                if ($tag === 'del') {
-                    $workTags = $this->filterDeletedTags($workTags, $deletedOpenTags);
-                }
+                $workTags = $this->extractTagRun($words, $tag === 'del');
                 if (
                     isset($workTags[0])
                     && $this->tokenizer->isOpeningTag($workTags[0])
-                    && !$this->tokenizer->isClosingTag($workTags[0])
+                    && !$this->isImage($workTags[0])
                 ) {
                     $workTags[0] = $this->tokenizer->addClassToOpeningTag($workTags[0], $this->config->modifyClass);
+                }
+                foreach ($workTags as $index => $workTag) {
+                    // Images are content: show them as inserted/deleted like text.
+                    if ($this->isImage($workTag)) {
+                        $workTags[$index] = sprintf('<%1$s class="%2$s">%3$s</%1$s>', $tag, $cssClass, $workTag);
+                    }
                 }
                 $result .= implode('', $workTags) . $specialCaseTagInjection;
             }
@@ -174,34 +166,120 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     }
 
     /**
-     * @param list<string> $tags
-     * @param list<string> $deletedOpenTags
+     * Old-side tags in a deleted run are only safe to emit when the run is self-contained.
+     * Otherwise they would splice old structure (e.g. a removed `<tr>`) into the new document,
+     * so its tags are replaced by a single space and only the text is shown as deleted.
+     *
+     * @param list<string> $words
      *
      * @return list<string>
      */
-    private function filterDeletedTags(array $tags, array &$deletedOpenTags): array
+    private function stripUnbalancedStructuralTags(array $words): array
     {
-        $filtered = [];
+        if ($this->tokenizer->isBalanced($words)) {
+            return $words;
+        }
 
-        foreach ($tags as $token) {
-            if ($this->tokenizer->isClosingTag($token)) {
-                $name = $this->extractTagName($token);
-                $lastIndex = $this->findLastTagIndex($deletedOpenTags, $name);
-                if ($lastIndex !== null) {
-                    array_splice($deletedOpenTags, $lastIndex, 1);
-                    $filtered[] = $token;
+        $result = [];
+        $pendingSpace = false;
+
+        foreach ($words as $word) {
+            if ($this->isStructuralTag($word)) {
+                $pendingSpace = true;
+                continue;
+            }
+            if ($pendingSpace && $result !== []) {
+                $result[] = ' ';
+            }
+            $pendingSpace = false;
+            $result[] = $word;
+        }
+
+        return $result;
+    }
+
+    private function isStructuralTag(string $word): bool
+    {
+        return $this->tokenizer->isTag($word) && !$this->tokenizer->isVoidTag($word);
+    }
+
+    /**
+     * Keeps `<ins>`/`<del>` wrappers properly nested around new-side tags: a wrapper close that
+     * arrives while an inner element is open is deferred until that element closes, a wrapper
+     * still open when its parent closes is closed first, and orphan wrapper closes are dropped.
+     */
+    private function fixWrapperNesting(string $html): string
+    {
+        $output = '';
+        /** @var list<string> $names */
+        $names = [];
+        /** @var list<bool> $deferred */
+        $deferred = [];
+
+        foreach ($this->tokenizer->tokenize($html, $this->config->encoding) as $token) {
+            if (!$this->tokenizer->isTag($token) || $this->tokenizer->isVoidTag($token)) {
+                $output .= $token;
+                continue;
+            }
+
+            $name = $this->extractTagName($token);
+
+            if ($this->tokenizer->isOpeningTag($token)) {
+                $names[] = $name;
+                $deferred[] = false;
+                $output .= $token;
+                continue;
+            }
+
+            $index = null;
+            for ($i = count($names) - 1; $i >= 0; $i--) {
+                if ($names[$i] === $name && !$deferred[$i]) {
+                    $index = $i;
+                    break;
+                }
+            }
+
+            if ($index === null) {
+                if ($name !== 'ins' && $name !== 'del') {
+                    $output .= $token;
                 }
                 continue;
             }
 
-            if ($this->tokenizer->isOpeningTag($token) && !$this->tokenizer->isVoidTag($token)) {
-                $deletedOpenTags[] = $this->extractTagName($token);
+            if ($index !== count($names) - 1 && ($name === 'ins' || $name === 'del')) {
+                $deferred[$index] = true;
+                continue;
             }
 
-            $filtered[] = $token;
+            // Anything still open above the match is implicitly closed (browser semantics);
+            // ins/del wrappers among them get an explicit close so nesting stays valid.
+            for ($i = count($names) - 1; $i > $index; $i--) {
+                if ($deferred[$i] || $names[$i] === 'ins' || $names[$i] === 'del') {
+                    $output .= '</' . $names[$i] . '>';
+                }
+            }
+            $names = array_slice($names, 0, $index);
+            $deferred = array_slice($deferred, 0, $index);
+            $output .= $token;
+
+            while ($deferred !== [] && $deferred[count($deferred) - 1]) {
+                array_pop($deferred);
+                $output .= '</' . array_pop($names) . '>';
+            }
         }
 
-        return $filtered;
+        for ($i = count($names) - 1; $i >= 0; $i--) {
+            if ($deferred[$i]) {
+                $output .= '</' . $names[$i] . '>';
+            }
+        }
+
+        return $output;
+    }
+
+    private function isImage(string $token): bool
+    {
+        return preg_match('/^<img(?:\s|\/|>)/i', $token) === 1;
     }
 
     private function extractTagName(string $token): string
@@ -213,17 +291,37 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     }
 
     /**
-     * @param list<string> $stack
+     * @param list<string> $words
+     *
+     * @return list<string>
      */
-    private function findLastTagIndex(array $stack, string $name): ?int
+    /**
+     * Extracts consecutive tags. For `del` the run stops at the next special-case tag, so every
+     * deleted special tag is consumed by its own `<ins class="mod">` handling instead of being
+     * emitted raw (which left orphan closers such as the `</p>` in `</b></p>`).
+     *
+     * @param list<string> $words
+     *
+     * @return list<string>
+     */
+    private function extractTagRun(array &$words, bool $stopAtSpecial): array
     {
-        for ($i = count($stack) - 1; $i >= 0; $i--) {
-            if ($stack[$i] === $name) {
-                return $i;
+        $length = 0;
+
+        foreach ($words as $word) {
+            if (!$this->tokenizer->isTag($word)) {
+                break;
             }
+            if (
+                $stopAtSpecial
+                && ($this->matchesSpecialCaseOpeningTag($word) || in_array($word, $this->config->specialCaseClosingTags, true))
+            ) {
+                break;
+            }
+            $length++;
         }
 
-        return null;
+        return array_splice($words, 0, $length);
     }
 
     /**
@@ -231,26 +329,14 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
      *
      * @return list<string>
      */
-    private function extractConsecutiveWords(array &$words, bool $extractTags): array
+    private function extractText(array &$words): array
     {
-        $splitIndex = null;
-
-        foreach ($words as $index => $word) {
-            $isTag = $this->tokenizer->isTag($word);
-            if ($extractTags ? !$isTag : $isTag) {
-                $splitIndex = $index;
-                break;
-            }
+        $length = 0;
+        while (isset($words[$length]) && !$this->tokenizer->isTag($words[$length])) {
+            $length++;
         }
 
-        if ($splitIndex === null) {
-            $items = $words;
-            $words = [];
-
-            return $items;
-        }
-
-        return array_splice($words, 0, $splitIndex);
+        return array_splice($words, 0, $length);
     }
 
     private function matchesSpecialCaseOpeningTag(string $token): bool

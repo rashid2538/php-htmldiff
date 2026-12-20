@@ -329,6 +329,30 @@ final class HtmlTokenizer
         return isset(self::VOID_ELEMENTS[$name]);
     }
 
+    /**
+     * Whether the non-void tags in $tokens open and close in matching pairs.
+     *
+     * @param list<string> $tokens
+     */
+    public function isBalanced(array $tokens): bool
+    {
+        $stack = [];
+
+        foreach ($tokens as $token) {
+            if (!$this->isTag($token) || $this->isVoidTag($token)) {
+                continue;
+            }
+            $name = ltrim(trim($this->stripTagAttributes($token), '<>'), '/');
+            if ($this->isOpeningTag($token)) {
+                $stack[] = $name;
+            } elseif (array_pop($stack) !== $name) {
+                return false;
+            }
+        }
+
+        return $stack === [];
+    }
+
     public function stripTagAttributes(string $tag): string
     {
         $trimmed = trim($tag, "<> \t\n\r\0\x0B");
