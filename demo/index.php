@@ -10,8 +10,9 @@ if (is_file($autoload)) {
 }
 
 use Suhlma\HtmlDiff\HtmlDiff;
+use Suhlma\HtmlDiff\HtmlDiffConfig;
 
-/** @var array<string, array{label: string, old: string, new: string}> $presets */
+/** @var array<string, array{label: string, old: string, new: string, detectMoves?: bool}> $presets */
 $presets = [
     'showcase' => [
         'label' => 'Multiple Simultaneous Changes (Showcase)',
@@ -86,6 +87,24 @@ HTML,
         'old' => '<p>Team logo: <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22%3E%3Crect width=%2248%22 height=%2248%22 rx=%228%22 fill=%22%23ef4444%22/%3E%3C/svg%3E" alt="Logo" width="48" height="48"></p>' . "\n" . '<p>Quarterly results</p>',
         'new' => '<p>Team logo: <img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2224%22 fill=%22%232563eb%22/%3E%3C/svg%3E" alt="New logo" width="48" height="48"></p>' . "\n" . '<h2>Quarterly results</h2>',
     ],
+    'moves' => [
+        'label' => 'Moved Content',
+        'detectMoves' => true,
+        'old' => <<<'HTML'
+<h3>Meeting agenda</h3>
+<p>Review the quarterly budget and approve spending.</p>
+<p>Welcome and introductions from the team lead.</p>
+<p>Discuss the new office layout proposal.</p>
+<p>Any other business and closing remarks.</p>
+HTML,
+        'new' => <<<'HTML'
+<h3>Meeting agenda</h3>
+<p>Welcome and introductions from the team lead.</p>
+<p>Review the quarterly budget and approve spending.</p>
+<p>Discuss the new office layout proposal.</p>
+<p>Any other business and closing remarks.</p>
+HTML,
+    ],
     'edge' => [
         'label' => 'Edge Cases, Entities & Unicode',
         'old' => '<p>Café &amp; Bakery — €10 <br/> Status: Open 🚀</p>',
@@ -99,13 +118,15 @@ $selectedPreset = isset($_GET['preset']) && is_string($_GET['preset']) && isset(
 
 $oldHtml = $presets[$selectedPreset]['old'];
 $newHtml = $presets[$selectedPreset]['new'];
+$detectMoves = $presets[$selectedPreset]['detectMoves'] ?? false;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'CLI') === 'POST') {
     $oldHtml = isset($_POST['old_html']) && is_string($_POST['old_html']) ? $_POST['old_html'] : '';
     $newHtml = isset($_POST['new_html']) && is_string($_POST['new_html']) ? $_POST['new_html'] : '';
+    $detectMoves = isset($_POST['detect_moves']);
 }
 
-$diff = new HtmlDiff($oldHtml, $newHtml);
+$diff = new HtmlDiff($oldHtml, $newHtml, (new HtmlDiffConfig())->withDetectMoves($detectMoves));
 $diffResult = $diff->build();
 
 if (PHP_SAPI === 'cli') {
@@ -205,6 +226,8 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
         .actions {
             display: flex;
             justify-content: flex-end;
+            align-items: center;
+            gap: 1rem;
             margin-bottom: 1.5rem;
         }
         button {
@@ -256,6 +279,17 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
         ins img { outline: 3px solid #22c55e; outline-offset: 2px; }
         del img { outline: 3px solid #ef4444; outline-offset: 2px; opacity: 0.5; }
         .legend-row { padding: 1px 6px; border-radius: 3px; }
+        .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; color: var(--muted); cursor: pointer; }
+        /* Both halves of a move share data-move="N": tint them purple and show N. */
+        .diffmove { background-color: #ede9fe; color: #5b21b6; box-shadow: inset 0 -2px #8b5cf6; }
+        .diffmove::after {
+            content: attr(data-move);
+            font-size: 0.65em;
+            font-weight: 700;
+            vertical-align: super;
+            margin-left: 2px;
+            color: #7c3aed;
+        }
         .legend-row.diffins { background-color: #f0fdf4; border: 1px solid #86efac; }
         .legend-row.diffdel { background-color: #fef2f2; border: 1px solid #fca5a5; }
         table { border-collapse: collapse; margin: 0.5rem 0; }
@@ -291,6 +325,10 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
             </div>
         </div>
         <div class="actions">
+            <label class="toggle">
+                <input type="checkbox" name="detect_moves" value="1" <?= $detectMoves ? 'checked' : '' ?>>
+                Detect moved content
+            </label>
             <button type="submit">Compare HTML</button>
         </div>
     </form>
@@ -304,6 +342,9 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
                 <span><del class="diffmod">Replaced</del> <ins class="diffmod">Updated</ins></span>
                 <span class="legend-row diffins">Table row added</span>
                 <span class="legend-row diffdel">Table row removed</span>
+                <?php if ($detectMoves): ?>
+                    <span><del class="diffdel diffmove" data-move="1">Moved from</del> <ins class="diffins diffmove" data-move="1">Moved to</ins></span>
+                <?php endif; ?>
             </div>
             <div class="diff-preview">
                 <?= $diffResult ?>
