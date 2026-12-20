@@ -2,6 +2,11 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- The no-Composer fallback loader in `HtmlDiff.php` did not load `src/Renderer/TableDiffer.php` (added in 2.2.0), so every diff failed with a class-not-found error when the library was used without Composer. A test now checks that every file in `src/` is in that loader.
+
 ## [2.4.0] - 2026-12-20
 
 ### Added

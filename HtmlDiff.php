@@ -19,6 +19,7 @@ if (!class_exists(\Suhlma\HtmlDiff\HtmlDiff::class)) {
         require_once __DIR__ . '/src/Diff/Matcher.php';
         require_once __DIR__ . '/src/Diff/OperationBuilder.php';
         require_once __DIR__ . '/src/Renderer/HtmlDiffRendererInterface.php';
+        require_once __DIR__ . '/src/Renderer/TableDiffer.php';
         require_once __DIR__ . '/src/Renderer/HtmlDiffRenderer.php';
         require_once __DIR__ . '/src/HtmlDiff.php';
     }
