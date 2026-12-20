@@ -59,6 +59,8 @@ final readonly class HtmlDiffConfig
             '</mark>',
             '</p>',
         ],
+        public bool $detectMoves = false,
+        public string $moveClass = 'diffmove',
     ) {
         self::assertValidEncoding($this->encoding);
 
@@ -86,12 +88,14 @@ final readonly class HtmlDiffConfig
         ?string $deleteClass = null,
         ?string $modifyClass = null,
         ?string $modTagClass = null,
+        ?string $moveClass = null,
     ): self {
         return $this->copyWith(
             insertClass: $insertClass,
             deleteClass: $deleteClass,
             modifyClass: $modifyClass,
             modTagClass: $modTagClass,
+            moveClass: $moveClass,
         );
     }
 
@@ -129,6 +133,15 @@ final readonly class HtmlDiffConfig
     }
 
     /**
+     * Mark text that was deleted in one place and inserted unchanged in another as moved:
+     * both sides get the move class and a shared `data-move` id.
+     */
+    public function withDetectMoves(bool $detectMoves = true): self
+    {
+        return $this->copyWith(detectMoves: $detectMoves);
+    }
+
+    /**
      * @param list<string>|null $blockExpressions
      */
     private function copyWith(
@@ -144,6 +157,8 @@ final readonly class HtmlDiffConfig
         ?array $blockExpressions = null,
         ?int $mergeThreshold = null,
         ?bool $normalizeNbsp = null,
+        ?bool $detectMoves = null,
+        ?string $moveClass = null,
     ): self {
         return new self(
             encoding: $encoding ?? $this->encoding,
@@ -160,6 +175,8 @@ final readonly class HtmlDiffConfig
             normalizeNbsp: $normalizeNbsp ?? $this->normalizeNbsp,
             specialCaseOpeningTagPatterns: $this->specialCaseOpeningTagPatterns,
             specialCaseClosingTags: $this->specialCaseClosingTags,
+            detectMoves: $detectMoves ?? $this->detectMoves,
+            moveClass: $moveClass ?? $this->moveClass,
         );
     }
 

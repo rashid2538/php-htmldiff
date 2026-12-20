@@ -137,6 +137,8 @@ if ($diff->hasDifferences()) {
 | `blockExpressions` | `list<string>` | `[]` | PCRE regexes kept as atomic tokens (e.g. prices, dates). |
 | `mergeThreshold` | `int` | `0` | Merges nearby changes separated by `<= N` non-tag tokens (`0` = disabled). |
 | `normalizeNbsp` | `bool` | `false` | Joins `&nbsp;` / `&#160;` entities with adjacent whitespace. |
+| `detectMoves` | `bool` | `false` | Links text deleted in one place and inserted unchanged elsewhere (3+ words): both sides get `moveClass` and a shared `data-move` id. Enable with `withDetectMoves()`. |
+| `moveClass` | `string` | `'diffmove'` | CSS class added to both sides of a detected move. |
 
 ```php
 use Suhlma\HtmlDiff\HtmlDiff;
@@ -167,6 +169,8 @@ The generated markup uses semantic tags and classes that you can style directly 
 | `del.diffmod` / `ins.diffmod` | Replaced text (old → new) |
 | `ins.mod` | Text whose inline formatting tag changed |
 | `.diffmod` | HTML element whose structure or surrounding content changed |
+| `tr.diffins` / `tr.diffdel`, `td.diffins` / `td.diffdel` | Table row or column added / removed |
+| `.diffmove[data-move="N"]` | Both sides of moved content (with `detectMoves`), linked by `N` |
 
 ```css
 ins.diffins {
