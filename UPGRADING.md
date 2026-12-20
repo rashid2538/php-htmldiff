@@ -1,3 +1,12 @@
+# Upgrading to 2.2
+
+2.2 has no API changes, but the diff **markup** changes in some cases. Update any assertions or CSS that depend on the exact output:
+
+- **Tables** are diffed row by row: added/removed rows are `<tr class="diffins">` / `<tr class="diffdel">`, and wholly added/removed tables get `class="diffins"` / `class="diffdel"` on the `<table>`.
+- **Images:** a changed `src` renders as `<del><img old></del><ins><img new></ins>`; inserted/deleted images are wrapped in `<ins>` / `<del>` instead of only getting `class="diffmod"`.
+- **Tag-type changes** (e.g. `<p>` → `<h2>`) render as the new tag with `class="diffmod"`, without an `<ins class="mod">` wrapper.
+- **Deleted text across element boundaries** is shown as plain deleted text (tags dropped, joined with spaces) so the output always stays well-nested.
+
 # Upgrading to 2.0
 
 ## Minimum PHP Version

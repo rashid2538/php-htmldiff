@@ -2,7 +2,7 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
-## [Unreleased]
+## [2.2.0] - 2026-12-20
 
 ### Added
 - Table-aware diffing: complete `<table>` elements are matched as units and diffed by `TableDiffer`. Rows are aligned by text similarity; added/removed rows render as `<tr class="diffins">` / `<tr class="diffdel">` with their cell text wrapped in `<ins>` / `<del>`, edited rows are diffed cell by cell (recursively, so nested tables work), and wholly added/removed tables get `class="diffins"` / `class="diffdel"`. Rows whose column count changed fall back to the general diff of the row.
