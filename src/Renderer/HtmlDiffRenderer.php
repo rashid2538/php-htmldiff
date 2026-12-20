@@ -5,16 +5,25 @@ declare(strict_types=1);
 namespace Suhlma\HtmlDiff\Renderer;
 
 use Suhlma\HtmlDiff\DiffAction;
+use Suhlma\HtmlDiff\HtmlDiff;
 use Suhlma\HtmlDiff\HtmlDiffConfig;
 use Suhlma\HtmlDiff\Operation;
 use Suhlma\HtmlDiff\Tokenizer\HtmlTokenizer;
 
 final class HtmlDiffRenderer implements HtmlDiffRendererInterface
 {
+    private readonly TableDiffer $tableDiffer;
+
     public function __construct(
         private readonly HtmlTokenizer $tokenizer,
         private readonly HtmlDiffConfig $config,
+        ?TableDiffer $tableDiffer = null,
     ) {
+        $this->tableDiffer = $tableDiffer ?? new TableDiffer(
+            $tokenizer,
+            $config,
+            static fn (string $old, string $new): string => (new HtmlDiff($old, $new, $config))->build(),
+        );
     }
 
     /**
@@ -32,8 +41,7 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
                 DiffAction::Equal => $this->renderEqual($operation, $oldWords, $newWords),
                 DiffAction::Delete => $this->renderDelete($operation, $oldWords, $this->config->deleteClass, $openModTags),
                 DiffAction::Insert => $this->renderInsert($operation, $newWords, $this->config->insertClass, $openModTags),
-                DiffAction::Replace => $this->renderDelete($operation, $oldWords, $this->config->modifyClass, $openModTags)
-                    . $this->renderInsert($operation, $newWords, $this->config->modifyClass, $openModTags),
+                DiffAction::Replace => $this->renderReplace($operation, $oldWords, $newWords, $openModTags),
             };
         }
 
@@ -66,6 +74,61 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
         }
 
         return $output;
+    }
+
+    /**
+     * Tables on both sides of a replacement are paired in order and diffed row by row;
+     * the stretches between them are rendered as ordinary replacements.
+     *
+     * @param list<string> $oldWords
+     * @param list<string> $newWords
+     */
+    private function renderReplace(Operation $operation, array $oldWords, array $newWords, int &$openModTags): string
+    {
+        $oldTables = $this->tableIndexes($oldWords, $operation->startInOld, $operation->endInOld);
+        $newTables = $this->tableIndexes($newWords, $operation->startInNew, $operation->endInNew);
+        $pairs = [];
+        for ($k = 0; $k < min(count($oldTables), count($newTables)); $k++) {
+            $pairs[] = [$oldTables[$k], $newTables[$k]];
+        }
+
+        $output = '';
+        $oldPos = $operation->startInOld;
+        $newPos = $operation->startInNew;
+
+        foreach ([...$pairs, [$operation->endInOld, $operation->endInNew]] as [$oldTable, $newTable]) {
+            $gap = new Operation(DiffAction::Replace, $oldPos, $oldTable, $newPos, $newTable);
+            if ($oldTable > $oldPos) {
+                $output .= $this->renderDelete($gap, $oldWords, $newTable > $newPos ? $this->config->modifyClass : $this->config->deleteClass, $openModTags);
+            }
+            if ($newTable > $newPos) {
+                $output .= $this->renderInsert($gap, $newWords, $oldTable > $oldPos ? $this->config->modifyClass : $this->config->insertClass, $openModTags);
+            }
+            if ($oldTable < $operation->endInOld) {
+                $output .= $this->tableDiffer->diff($oldWords[$oldTable], $newWords[$newTable]);
+            }
+            $oldPos = $oldTable + 1;
+            $newPos = $newTable + 1;
+        }
+
+        return $output;
+    }
+
+    /**
+     * @param list<string> $words
+     *
+     * @return list<int>
+     */
+    private function tableIndexes(array $words, int $start, int $end): array
+    {
+        $indexes = [];
+        for ($i = $start; $i < $end; $i++) {
+            if ($this->tokenizer->isTableToken($words[$i])) {
+                $indexes[] = $i;
+            }
+        }
+
+        return $indexes;
     }
 
     /**
@@ -108,6 +171,12 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
         $result = '';
 
         while ($words !== []) {
+            if ($this->tokenizer->isTableToken($words[0])) {
+                $result .= $this->tableDiffer->renderWhole($words[0], deleted: $tag === 'del');
+                array_shift($words);
+                continue;
+            }
+
             $nonTags = $this->extractText($words);
             $specialCaseTagInjection = '';
             $specialCaseTagInjectionIsBefore = false;
@@ -332,7 +401,11 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     private function extractText(array &$words): array
     {
         $length = 0;
-        while (isset($words[$length]) && !$this->tokenizer->isTag($words[$length])) {
+        while (
+            isset($words[$length])
+            && !$this->tokenizer->isTag($words[$length])
+            && !$this->tokenizer->isTableToken($words[$length])
+        ) {
             $length++;
         }
 

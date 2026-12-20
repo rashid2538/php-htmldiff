@@ -4,6 +4,9 @@ All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Table-aware diffing: complete `<table>` elements are matched as units and diffed by `TableDiffer`. Rows are aligned by text similarity; added/removed rows render as `<tr class="diffins">` / `<tr class="diffdel">` with their cell text wrapped in `<ins>` / `<del>`, edited rows are diffed cell by cell (recursively, so nested tables work), and wholly added/removed tables get `class="diffins"` / `class="diffdel"`. Rows whose column count changed fall back to the general diff of the row.
+
 ### Changed
 - `Matcher` breaks ties between equally long matches in favour of the one containing more text, so pure-markup runs like `</li><li>` no longer anchor the diff. Wrapping existing text in a new link now keeps the text matched (Issue #7).
 - Pure insertions/deletions slide to a position where their tags balance: deleting a list item renders as `<li class="diffmod"><del>Two</del></li>` instead of being reported as two modified items.

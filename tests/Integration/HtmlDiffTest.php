@@ -332,7 +332,8 @@ final class HtmlDiffTest extends TestCase
         )->build();
 
         self::assertSame(
-            '<table><tr><td>A</td><td><del class="diffmod">B C D</del><ins class="diffmod">X</ins></td></tr></table>',
+            '<table><tr><td>A</td><td><del class="diffmod">B</del><ins class="diffmod">X</ins></td></tr>'
+            . '<tr class="diffdel"><td><del class="diffdel">C</del></td><td><del class="diffdel">D</del></td></tr></table>',
             $result,
         );
     }
@@ -420,5 +421,58 @@ final class HtmlDiffTest extends TestCase
             'Some text <del class="diffmod">without </del><ins class="diffmod">with </ins><a href=\'test.php\' class="diffmod">link</a>',
             $result,
         );
+    }
+
+    public function testTableRowInsertedInMiddleIsMarkedAsRow(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr><tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr><tr><td>2</td><td>Banana</td></tr><tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+        )->build();
+
+        self::assertSame(
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr>'
+            . '<tr class="diffins"><td><ins class="diffins">2</ins></td><td><ins class="diffins">Banana</ins></td></tr>'
+            . '<tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+            $result,
+        );
+    }
+
+    public function testWholeTableAddedOrRemovedIsMarkedPerRow(): void
+    {
+        $table = '<table><tr><td>a</td></tr></table>';
+
+        self::assertSame(
+            '<p>x</p><table class="diffins"><tr class="diffins"><td><ins class="diffins">a</ins></td></tr></table>',
+            HtmlDiff::create('<p>x</p>', '<p>x</p>' . $table)->build(),
+        );
+        self::assertSame(
+            '<p>x</p><table class="diffdel"><tr class="diffdel"><td><del class="diffdel">a</del></td></tr></table>',
+            HtmlDiff::create('<p>x</p>' . $table, '<p>x</p>')->build(),
+        );
+    }
+
+    public function testTableCellChangesAreDiffedPerCellIncludingNestedTables(): void
+    {
+        $old = '<table><tr><td>Name</td><td><table><tr><td>old value</td></tr></table></td></tr></table>';
+        $new = '<table><tr><td>Name</td><td><table><tr><td>new value</td></tr></table></td></tr></table>';
+
+        self::assertSame(
+            '<table><tr><td>Name</td><td><table><tr><td><del class="diffmod">old</del><ins class="diffmod">new</ins> value</td></tr></table></td></tr></table>',
+            HtmlDiff::create($old, $new)->build(),
+        );
+        self::assertSame($new, HtmlDiff::create($new, $new)->build());
+    }
+
+    public function testTableColumnChangeStaysWellNested(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>',
+            '<table><tr><td>a</td><td>b</td><td>e</td></tr><tr><td>c</td><td>d</td><td>f</td></tr></table>',
+        )->build();
+
+        self::assertTrue(self::isWellNested($result), $result);
+        self::assertStringContainsString('<ins class="diffins">e</ins>', $result);
+        self::assertStringContainsString('<ins class="diffins">f</ins>', $result);
     }
 }
