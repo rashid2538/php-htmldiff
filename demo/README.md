@@ -17,3 +17,13 @@ Run the CLI example gallery from the repository root:
 ```bash
 php demo/examples.php
 ```
+
+## Static Site (GitHub Pages)
+
+Render every preset to plain HTML pages (the showcase becomes `index.html`):
+
+```bash
+php demo/build-static.php /path/to/output
+```
+
+The `gh-pages` branch is this output, published at <https://rashid2538.github.io/php-htmldiff/>. Re-run it after a release and commit the result to `gh-pages`.

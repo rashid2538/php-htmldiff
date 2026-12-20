@@ -112,6 +112,12 @@ HTML,
     ],
 ];
 
+// Set by build-static.php to render the presets as plain HTML pages (e.g. for GitHub Pages).
+$staticSite = defined('HTMLDIFF_STATIC_SITE');
+$presetUrl = static fn (string $key): string => $staticSite
+    ? ($key === 'showcase' ? 'index.html' : $key . '.html')
+    : '?preset=' . $key;
+
 $selectedPreset = isset($_GET['preset']) && is_string($_GET['preset']) && isset($presets[$_GET['preset']])
     ? $_GET['preset']
     : 'showcase';
@@ -129,7 +135,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'CLI') === 'POST') {
 $diff = new HtmlDiff($oldHtml, $newHtml, (new HtmlDiffConfig())->withDetectMoves($detectMoves));
 $diffResult = $diff->build();
 
-if (PHP_SAPI === 'cli') {
+if (PHP_SAPI === 'cli' && !$staticSite) {
     echo "=== Old HTML ===\n{$diff->getOldHtml()}\n\n";
     echo "=== New HTML ===\n{$diff->getNewHtml()}\n\n";
     echo "=== Compared HTML ===\n{$diffResult}\n";
@@ -143,7 +149,7 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PHP HTML Diff — Interactive Playground</title>
+    <title><?= $staticSite ? 'PHP HTML Diff — Examples' : 'PHP HTML Diff — Interactive Playground' ?></title>
     <style>
         :root {
             --bg: #f8fafc;
@@ -279,6 +285,15 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
         ins img { outline: 3px solid #22c55e; outline-offset: 2px; }
         del img { outline: 3px solid #ef4444; outline-offset: 2px; opacity: 0.5; }
         .legend-row { padding: 1px 6px; border-radius: 3px; }
+        .static-note {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            font-size: 0.9rem;
+            margin: 0 0 1.25rem;
+        }
+        .static-note code { background: #dbeafe; padding: 1px 4px; border-radius: 4px; }
         .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; color: var(--muted); cursor: pointer; }
         /* Both halves of a move share data-move="N": tint them purple and show N. */
         .diffmove { background-color: #ede9fe; color: #5b21b6; box-shadow: inset 0 -2px #8b5cf6; }
@@ -300,36 +315,47 @@ $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOT
 <div class="container">
     <header>
         <div>
-            <h1>PHP HTML Diff Playground</h1>
+            <h1><?= $staticSite ? 'PHP HTML Diff Examples' : 'PHP HTML Diff Playground' ?></h1>
             <p class="subtitle">Compare two HTML snippets and inspect both the rendered diff and raw output.</p>
         </div>
     </header>
 
+    <?php if ($staticSite): ?>
+        <p class="static-note">
+            This is a static preview of the bundled examples, rendered with the latest release of
+            <a href="https://github.com/rashid2538/php-htmldiff">rashid2538/php-htmldiff</a>.
+            To compare your own HTML, install it with <code>composer require rashid2538/php-htmldiff</code>
+            or clone the repository and run <code>php -S localhost:8080 -t demo</code>.
+        </p>
+    <?php endif; ?>
+
     <nav class="presets" aria-label="Example Presets">
         <?php foreach ($presets as $key => $preset): ?>
-            <a class="preset-link <?= $key === $selectedPreset ? 'active' : '' ?>" href="?preset=<?= $escape($key) ?>">
+            <a class="preset-link <?= $key === $selectedPreset ? 'active' : '' ?>" href="<?= $escape($presetUrl($key)) ?>">
                 <?= $escape($preset['label']) ?>
             </a>
         <?php endforeach; ?>
     </nav>
 
-    <form method="post" action="?preset=<?= $escape($selectedPreset) ?>">
+    <form <?= $staticSite ? '' : 'method="post" action="' . $escape($presetUrl($selectedPreset)) . '"' ?>>
         <div class="grid">
             <div class="card">
                 <h2>Original HTML</h2>
-                <textarea name="old_html" aria-label="Original HTML"><?= $escape($oldHtml) ?></textarea>
+                <textarea name="old_html" aria-label="Original HTML" <?= $staticSite ? 'readonly' : '' ?>><?= $escape($oldHtml) ?></textarea>
             </div>
             <div class="card">
                 <h2>Modified HTML</h2>
-                <textarea name="new_html" aria-label="Modified HTML"><?= $escape($newHtml) ?></textarea>
+                <textarea name="new_html" aria-label="Modified HTML" <?= $staticSite ? 'readonly' : '' ?>><?= $escape($newHtml) ?></textarea>
             </div>
         </div>
         <div class="actions">
             <label class="toggle">
-                <input type="checkbox" name="detect_moves" value="1" <?= $detectMoves ? 'checked' : '' ?>>
+                <input type="checkbox" name="detect_moves" value="1" <?= $detectMoves ? 'checked' : '' ?> <?= $staticSite ? 'disabled' : '' ?>>
                 Detect moved content
             </label>
-            <button type="submit">Compare HTML</button>
+            <?php if (!$staticSite): ?>
+                <button type="submit">Compare HTML</button>
+            <?php endif; ?>
         </div>
     </form>
 
