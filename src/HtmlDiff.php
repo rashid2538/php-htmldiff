@@ -99,6 +99,9 @@ class HtmlDiff implements HtmlDiffInterface
             $this->config->normalizeNbsp,
         );
 
+        $oldWords = $this->tokenizer->groupTables($oldWords);
+        $newWords = $this->tokenizer->groupTables($newWords);
+
         $matchingBlocks = $this->matcher->findMatchingBlocks(
             $oldWords,
             $newWords,
@@ -112,6 +115,7 @@ class HtmlDiff implements HtmlDiffInterface
             $this->config->mergeThreshold,
             $newWords,
             $this->tokenizer,
+            $oldWords,
         );
 
         $this->stats = $this->computeStats($operations);

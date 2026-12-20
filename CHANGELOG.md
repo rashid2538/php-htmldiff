@@ -2,6 +2,21 @@
 
 All notable changes to `rashid2538/php-htmldiff` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Table-aware diffing: complete `<table>` elements are matched as units and diffed by `TableDiffer`. Rows are aligned by text similarity; added/removed rows render as `<tr class="diffins">` / `<tr class="diffdel">` with their cell text wrapped in `<ins>` / `<del>`, edited rows are diffed cell by cell (recursively, so nested tables work), and wholly added/removed tables get `class="diffins"` / `class="diffdel"`. Rows whose column count changed fall back to the general diff of the row.
+
+### Changed
+- `Matcher` breaks ties between equally long matches in favour of the one containing more text, so pure-markup runs like `</li><li>` no longer anchor the diff. Wrapping existing text in a new link now keeps the text matched (Issue #7).
+- Pure insertions/deletions slide to a position where their tags balance: deleting a list item renders as `<li class="diffmod"><del>Two</del></li>` instead of being reported as two modified items.
+- A changed `<img src>` is now a content change, rendered as `<del><img old></del><ins><img new></ins>`; inserted/deleted images are wrapped in `<ins>`/`<del>` instead of only receiving `class="diffmod"`. Other attribute changes on images stay silent.
+
+### Fixed
+- Removing a table row (or any change whose deleted span crosses element boundaries) no longer splices old structure into the output (e.g. a `<tr>` inside a `<td>`); unbalanced deleted tags are dropped and only their text is marked deleted.
+- `<ins class="mod">` wrappers no longer misnest with new-side tags (e.g. `<p>` → `<h2>` produced `<ins class="mod"><h2>…</ins></h2>`).
+- Deleted runs of consecutive special-case tags (e.g. `</b></p>`) no longer leave orphan closing tags.
+
 ## [2.1.0] - 2026-12-10
 
 ### Added

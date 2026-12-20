@@ -323,4 +323,156 @@ final class HtmlDiffTest extends TestCase
         self::assertStringContainsString('<del class="diffmod">', $result);
         self::assertStringContainsString('<ins class="diffmod">', $result);
     }
+
+    public function testRemovingTableRowKeepsTableStructureValid(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>',
+            '<table><tr><td>A</td><td>X</td></tr></table>',
+        )->build();
+
+        self::assertSame(
+            '<table><tr><td>A</td><td><del class="diffmod">B</del><ins class="diffmod">X</ins></td></tr>'
+            . '<tr class="diffdel"><td><del class="diffdel">C</del></td><td><del class="diffdel">D</del></td></tr></table>',
+            $result,
+        );
+    }
+
+    public function testChangingTagTypeKeepsWrapperProperlyNested(): void
+    {
+        $result = HtmlDiff::create('<p>Hello world</p>', '<h2>Hello world</h2>')->build();
+
+        self::assertSame('<h2 class="diffmod">Hello world</h2>', $result);
+    }
+
+    public function testStructuralChangesAlwaysProduceWellNestedTags(): void
+    {
+        $cases = [
+            ['<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>', '<table><tr><td>A</td><td>X</td></tr></table>'],
+            ['<table><tr><td>A</td><td>X</td></tr></table>', '<table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>'],
+            ['<p>Hello world</p>', '<h2>Hello world</h2>'],
+            ['<p>Hello <strong>big</strong> world</p>', '<div>Hello big <em>world</em></div>'],
+            ['<p>One</p><p>Two</p>', '<p>One Two</p>'],
+            ['<p>One Two</p>', '<p>One</p><p>Two</p>'],
+            ['<ul><li>One</li><li>Two</li><li>Three</li></ul>', '<ol><li>One</li><li>Three</li><li>Four</li></ol>'],
+            ['<div><p>a <b>b</b></p><table><tr><td>x</td></tr></table></div>', '<div><table><tr><td>x y</td></tr></table><p>a</p></div>'],
+        ];
+
+        foreach ($cases as [$old, $new]) {
+            $result = HtmlDiff::create($old, $new)->build();
+            self::assertTrue(self::isWellNested($result), "Misnested output for {$old} -> {$new}: {$result}");
+        }
+    }
+
+    private static function isWellNested(string $html): bool
+    {
+        preg_match_all('/<(\/?)([a-z][a-z0-9]*)[^>]*?(\/?)>/i', $html, $matches, PREG_SET_ORDER);
+        $void = ['br', 'hr', 'img', 'input', 'meta', 'link', 'col', 'area', 'base', 'embed', 'source', 'track', 'wbr'];
+        $stack = [];
+
+        foreach ($matches as [, $closing, $name, $selfClosing]) {
+            $name = strtolower($name);
+            if ($selfClosing === '/' || in_array($name, $void, true)) {
+                continue;
+            }
+            if ($closing === '') {
+                $stack[] = $name;
+            } elseif (array_pop($stack) !== $name) {
+                return false;
+            }
+        }
+
+        return $stack === [];
+    }
+
+    public function testRemovingListItemKeepsItemStructure(): void
+    {
+        $result = HtmlDiff::create(
+            '<ul><li>One</li><li>Two</li><li>Three</li></ul>',
+            '<ul><li>One</li><li>Three</li><li>Four</li></ul>',
+        )->build();
+
+        self::assertSame(
+            '<ul><li>One</li><li class="diffmod"><del class="diffdel">Two</del></li><li>Three</li><li class="diffmod"><ins class="diffins">Four</ins></li></ul>',
+            $result,
+        );
+    }
+
+    public function testChangedImageSourceIsShownAsDeleteAndInsert(): void
+    {
+        $changed = HtmlDiff::create('<p>Logo <img src="a.png"> here</p>', '<p>Logo <img src="b.png"> here</p>')->build();
+        self::assertSame(
+            '<p>Logo <del class="diffmod"><img src="a.png"></del><ins class="diffmod"><img src="b.png"></ins> here</p>',
+            $changed,
+        );
+
+        $added = HtmlDiff::create('<p>x</p>', '<p>x <img src="b.png"></p>')->build();
+        self::assertSame('<p>x <ins class="diffins"><img src="b.png"></ins></p>', $added);
+
+        $sameSource = '<p>x <img alt="b" src="a.png"></p>';
+        self::assertSame($sameSource, HtmlDiff::create('<p>x <img src="a.png" alt="a"></p>', $sameSource)->build());
+    }
+
+    public function testNewLinkAroundExistingWordIsMarked(): void
+    {
+        $result = HtmlDiff::create('Some text without link', "Some text with <a href='test.php'>link</a>")->build();
+
+        self::assertSame(
+            'Some text <del class="diffmod">without </del><ins class="diffmod">with </ins><a href=\'test.php\' class="diffmod">link</a>',
+            $result,
+        );
+    }
+
+    public function testTableRowInsertedInMiddleIsMarkedAsRow(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr><tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr><tr><td>2</td><td>Banana</td></tr><tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+        )->build();
+
+        self::assertSame(
+            '<table><tbody><tr><td>1</td><td>Apple</td></tr>'
+            . '<tr class="diffins"><td><ins class="diffins">2</ins></td><td><ins class="diffins">Banana</ins></td></tr>'
+            . '<tr><td>3</td><td>Cherry</td></tr></tbody></table>',
+            $result,
+        );
+    }
+
+    public function testWholeTableAddedOrRemovedIsMarkedPerRow(): void
+    {
+        $table = '<table><tr><td>a</td></tr></table>';
+
+        self::assertSame(
+            '<p>x</p><table class="diffins"><tr class="diffins"><td><ins class="diffins">a</ins></td></tr></table>',
+            HtmlDiff::create('<p>x</p>', '<p>x</p>' . $table)->build(),
+        );
+        self::assertSame(
+            '<p>x</p><table class="diffdel"><tr class="diffdel"><td><del class="diffdel">a</del></td></tr></table>',
+            HtmlDiff::create('<p>x</p>' . $table, '<p>x</p>')->build(),
+        );
+    }
+
+    public function testTableCellChangesAreDiffedPerCellIncludingNestedTables(): void
+    {
+        $old = '<table><tr><td>Name</td><td><table><tr><td>old value</td></tr></table></td></tr></table>';
+        $new = '<table><tr><td>Name</td><td><table><tr><td>new value</td></tr></table></td></tr></table>';
+
+        self::assertSame(
+            '<table><tr><td>Name</td><td><table><tr><td><del class="diffmod">old</del><ins class="diffmod">new</ins> value</td></tr></table></td></tr></table>',
+            HtmlDiff::create($old, $new)->build(),
+        );
+        self::assertSame($new, HtmlDiff::create($new, $new)->build());
+    }
+
+    public function testTableColumnChangeStaysWellNested(): void
+    {
+        $result = HtmlDiff::create(
+            '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>',
+            '<table><tr><td>a</td><td>b</td><td>e</td></tr><tr><td>c</td><td>d</td><td>f</td></tr></table>',
+        )->build();
+
+        self::assertTrue(self::isWellNested($result), $result);
+        self::assertStringContainsString('<ins class="diffins">e</ins>', $result);
+        self::assertStringContainsString('<ins class="diffins">f</ins>', $result);
+    }
 }

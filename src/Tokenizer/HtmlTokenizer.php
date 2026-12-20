@@ -329,6 +329,82 @@ final class HtmlTokenizer
         return isset(self::VOID_ELEMENTS[$name]);
     }
 
+    /**
+     * Joins each complete top-level `<table>…</table>` into one token so tables are matched as
+     * units and diffed row-by-row. Unclosed tables are left as individual tokens.
+     *
+     * @param list<string> $tokens
+     *
+     * @return list<string>
+     */
+    public function groupTables(array $tokens): array
+    {
+        $result = [];
+        $count = count($tokens);
+
+        for ($i = 0; $i < $count; $i++) {
+            if (!$this->isTagNamed($tokens[$i], 'table', opening: true)) {
+                $result[] = $tokens[$i];
+                continue;
+            }
+
+            $depth = 0;
+            for ($j = $i; $j < $count; $j++) {
+                if ($this->isTagNamed($tokens[$j], 'table', opening: true)) {
+                    $depth++;
+                } elseif ($this->isTagNamed($tokens[$j], 'table', opening: false) && --$depth === 0) {
+                    break;
+                }
+            }
+
+            if ($j === $count) {
+                $result[] = $tokens[$i];
+                continue;
+            }
+
+            $result[] = implode('', array_slice($tokens, $i, $j - $i + 1));
+            $i = $j;
+        }
+
+        return $result;
+    }
+
+    public function isTableToken(string $token): bool
+    {
+        return preg_match('/^<table(?:\s[^>]*)?>.*<\/table\s*>$/is', $token) === 1;
+    }
+
+    public function isTagNamed(string $token, string $name, bool $opening): bool
+    {
+        $isMatchingKind = $opening ? $this->isOpeningTag($token) : $this->isClosingTag($token);
+
+        return $isMatchingKind && ltrim(trim($this->stripTagAttributes($token), '<>'), '/') === $name;
+    }
+
+    /**
+     * Whether the non-void tags in $tokens open and close in matching pairs.
+     *
+     * @param list<string> $tokens
+     */
+    public function isBalanced(array $tokens): bool
+    {
+        $stack = [];
+
+        foreach ($tokens as $token) {
+            if (!$this->isTag($token) || $this->isVoidTag($token)) {
+                continue;
+            }
+            $name = ltrim(trim($this->stripTagAttributes($token), '<>'), '/');
+            if ($this->isOpeningTag($token)) {
+                $stack[] = $name;
+            } elseif (array_pop($stack) !== $name) {
+                return false;
+            }
+        }
+
+        return $stack === [];
+    }
+
     public function stripTagAttributes(string $tag): string
     {
         $trimmed = trim($tag, "<> \t\n\r\0\x0B");

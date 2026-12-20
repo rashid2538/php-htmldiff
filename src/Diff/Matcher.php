@@ -113,18 +113,26 @@ final class Matcher
         $bestMatchInOld = $startInOld;
         $bestMatchInNew = $startInNew;
         $bestMatchSize = 0;
+        $bestMatchText = 0;
         /** @var array<int, int> $matchLengthAt */
         $matchLengthAt = [];
+        /** @var array<int, int> $matchTextAt */
+        $matchTextAt = [];
 
         for ($indexInOld = $startInOld; $indexInOld < $endInOld; $indexInOld++) {
             /** @var array<int, int> $newMatchLengthAt */
             $newMatchLengthAt = [];
+            /** @var array<int, int> $newMatchTextAt */
+            $newMatchTextAt = [];
             $key = $this->normalizeToken($oldWords[$indexInOld], $ignoreWhitespaceDifferences);
 
             if (!isset($wordIndices[$key])) {
                 $matchLengthAt = $newMatchLengthAt;
+                $matchTextAt = $newMatchTextAt;
                 continue;
             }
+
+            $isText = !$this->tokenizer->isTag($oldWords[$indexInOld]) && trim($oldWords[$indexInOld]) !== '' ? 1 : 0;
 
             $positions = $wordIndices[$key];
             $posCount = count($positions);
@@ -141,15 +149,24 @@ final class Matcher
 
                 $newMatchLength = ($matchLengthAt[$indexInNew - 1] ?? 0) + 1;
                 $newMatchLengthAt[$indexInNew] = $newMatchLength;
+                $newMatchText = ($matchTextAt[$indexInNew - 1] ?? 0) + $isText;
+                $newMatchTextAt[$indexInNew] = $newMatchText;
 
-                if ($newMatchLength > $bestMatchSize) {
+                // Equal-length ties go to the match with more text, so pure-markup runs
+                // like `</li><li>` don't win over `Three</li>`.
+                if (
+                    $newMatchLength > $bestMatchSize
+                    || ($newMatchLength === $bestMatchSize && $newMatchText > $bestMatchText)
+                ) {
                     $bestMatchInOld = $indexInOld - $newMatchLength + 1;
                     $bestMatchInNew = $indexInNew - $newMatchLength + 1;
                     $bestMatchSize = $newMatchLength;
+                    $bestMatchText = $newMatchText;
                 }
             }
 
             $matchLengthAt = $newMatchLengthAt;
+            $matchTextAt = $newMatchTextAt;
         }
 
         if ($bestMatchSize === 1 && preg_match('/^\s+$/u', $oldWords[$bestMatchInOld]) === 1) {
@@ -184,7 +201,13 @@ final class Matcher
     private function normalizeToken(string $token, bool $ignoreWhitespaceDifferences): string
     {
         if ($this->tokenizer->isTag($token)) {
-            return $this->tokenizer->stripTagAttributes($token);
+            $normalized = $this->tokenizer->stripTagAttributes($token);
+            // A different image is a content change, not an attribute tweak.
+            if ($normalized === '<img>' && preg_match('/\bsrc\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', $token, $src) === 1) {
+                return '<img src=' . trim($src[1], '"\'') . '>';
+            }
+
+            return $normalized;
         }
 
         if ($ignoreWhitespaceDifferences && preg_match('/^(?:\s|&nbsp;|&#160;|&#x0*a0;)+$/iu', $token) === 1) {
