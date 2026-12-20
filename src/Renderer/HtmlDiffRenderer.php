@@ -97,7 +97,9 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
         $newPos = $operation->startInNew;
 
         foreach ([...$pairs, [$operation->endInOld, $operation->endInNew]] as [$oldTable, $newTable]) {
-            $gap = new Operation(DiffAction::Replace, $oldPos, $oldTable, $newPos, $newTable);
+            $gap = $pairs === []
+                ? $operation
+                : new Operation(DiffAction::Replace, $oldPos, $oldTable, $newPos, $newTable);
             if ($oldTable > $oldPos) {
                 $output .= $this->renderDelete($gap, $oldWords, $newTable > $newPos ? $this->config->modifyClass : $this->config->deleteClass, $openModTags);
             }
@@ -142,7 +144,9 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     ): string {
         $words = array_slice($newWords, $operation->startInNew, $operation->endInNew - $operation->startInNew);
 
-        return $this->insertTag('ins', $cssClass, $words, $openModTags);
+        ['cssClass' => $cssClass, 'attributes' => $attributes] = $this->moveMarkup($operation->newMoveId, $cssClass);
+
+        return $this->insertTag('ins', $cssClass, $words, $openModTags, $attributes);
     }
 
     /**
@@ -156,7 +160,24 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
     ): string {
         $words = array_slice($oldWords, $operation->startInOld, $operation->endInOld - $operation->startInOld);
 
-        return $this->insertTag('del', $cssClass, $this->stripUnbalancedStructuralTags($words), $openModTags);
+        ['cssClass' => $cssClass, 'attributes' => $attributes] = $this->moveMarkup($operation->oldMoveId, $cssClass);
+
+        return $this->insertTag('del', $cssClass, $this->stripUnbalancedStructuralTags($words), $openModTags, $attributes);
+    }
+
+    /**
+     * @return array{cssClass: string, attributes: string}
+     */
+    private function moveMarkup(?int $moveId, string $cssClass): array
+    {
+        if ($moveId === null) {
+            return ['cssClass' => $cssClass, 'attributes' => ''];
+        }
+
+        return [
+            'cssClass' => $cssClass . ' ' . $this->config->moveClass,
+            'attributes' => ' data-move="' . $moveId . '"',
+        ];
     }
 
     /**
@@ -167,6 +188,7 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
         string $cssClass,
         array $words,
         int &$openModTags,
+        string $attributes = '',
     ): string {
         $result = '';
 
@@ -182,7 +204,7 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
             $specialCaseTagInjectionIsBefore = false;
 
             if ($nonTags !== []) {
-                $result .= $this->wrapText(implode('', $nonTags), $tag, $cssClass);
+                $result .= $this->wrapText(implode('', $nonTags), $tag, $cssClass, $attributes);
                 continue;
             }
 
@@ -224,7 +246,7 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
                 foreach ($workTags as $index => $workTag) {
                     // Images are content: show them as inserted/deleted like text.
                     if ($this->isImage($workTag)) {
-                        $workTags[$index] = sprintf('<%1$s class="%2$s">%3$s</%1$s>', $tag, $cssClass, $workTag);
+                        $workTags[$index] = sprintf('<%1$s class="%2$s"%4$s>%3$s</%1$s>', $tag, $cssClass, $workTag, $attributes);
                     }
                 }
                 $result .= implode('', $workTags) . $specialCaseTagInjection;
@@ -423,12 +445,12 @@ final class HtmlDiffRenderer implements HtmlDiffRendererInterface
         return false;
     }
 
-    private function wrapText(string $text, string $tagName, string $cssClass): string
+    private function wrapText(string $text, string $tagName, string $cssClass, string $attributes = ''): string
     {
         if (trim(strip_tags($text)) === '') {
             return $text;
         }
 
-        return sprintf('<%1$s class="%2$s">%3$s</%1$s>', $tagName, $cssClass, $text);
+        return sprintf('<%1$s class="%2$s"%4$s>%3$s</%1$s>', $tagName, $cssClass, $text, $attributes);
     }
 }

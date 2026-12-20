@@ -118,6 +118,10 @@ class HtmlDiff implements HtmlDiffInterface
             $oldWords,
         );
 
+        if ($this->config->detectMoves) {
+            $operations = $this->operationBuilder->markMoves($operations, $oldWords, $newWords);
+        }
+
         $this->stats = $this->computeStats($operations);
         $this->content = $this->renderer->render($operations, $oldWords, $newWords);
 

@@ -11,6 +11,71 @@ use Suhlma\HtmlDiff\Tokenizer\HtmlTokenizer;
 
 final class OperationBuilder
 {
+    private const MIN_MOVE_WORDS = 3;
+
+    /**
+     * Pairs the old side of a Delete/Replace with the new side of an Insert/Replace elsewhere
+     * whose text is the same (letters and digits only, at least MIN_MOVE_WORDS words), and gives
+     * both the same move id.
+     *
+     * ponytail: exact text match only; a moved paragraph that was also edited stays a
+     * delete + insert, and blocks that cross each other may already have been aligned as an
+     * edit of each other by the matcher. A move-aware matcher is the upgrade path if that matters.
+     *
+     * @param list<Operation> $operations
+     * @param list<string> $oldWords
+     * @param list<string> $newWords
+     *
+     * @return list<Operation>
+     */
+    public function markMoves(array $operations, array $oldWords, array $newWords): array
+    {
+        $oldSidesByText = [];
+        foreach ($operations as $index => $op) {
+            if ($op->action === DiffAction::Delete || $op->action === DiffAction::Replace) {
+                $text = $this->moveKey(array_slice($oldWords, $op->startInOld, $op->endInOld - $op->startInOld));
+                if ($text !== null) {
+                    $oldSidesByText[$text][] = $index;
+                }
+            }
+        }
+
+        /** @var array<int, int> $oldMoveIds */
+        $oldMoveIds = [];
+        /** @var array<int, int> $newMoveIds */
+        $newMoveIds = [];
+        $moveId = 0;
+        foreach ($operations as $index => $op) {
+            if ($op->action !== DiffAction::Insert && $op->action !== DiffAction::Replace) {
+                continue;
+            }
+            $text = $this->moveKey(array_slice($newWords, $op->startInNew, $op->endInNew - $op->startInNew));
+            $oldIndex = $text !== null && isset($oldSidesByText[$text]) ? array_shift($oldSidesByText[$text]) : null;
+            if ($oldIndex !== null) {
+                $oldMoveIds[$oldIndex] = $newMoveIds[$index] = ++$moveId;
+            }
+        }
+
+        $result = [];
+        foreach ($operations as $index => $op) {
+            $result[] = isset($oldMoveIds[$index]) || isset($newMoveIds[$index])
+                ? new Operation($op->action, $op->startInOld, $op->endInOld, $op->startInNew, $op->endInNew, $oldMoveIds[$index] ?? null, $newMoveIds[$index] ?? null)
+                : $op;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param list<string> $words
+     */
+    private function moveKey(array $words): ?string
+    {
+        preg_match_all('/[\p{L}\p{N}]+/u', strip_tags(implode(' ', $words)), $matches);
+
+        return count($matches[0]) >= self::MIN_MOVE_WORDS ? implode(' ', $matches[0]) : null;
+    }
+
     /**
      * @param list<MatchBlock> $matchingBlocks
      * @param list<string> $newWords

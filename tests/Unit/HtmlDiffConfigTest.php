@@ -69,6 +69,18 @@ final class HtmlDiffConfigTest extends TestCase
         self::assertTrue($configured->normalizeNbsp);
     }
 
+    public function testDetectMovesHelpersReturnNewImmutableInstances(): void
+    {
+        $base = new HtmlDiffConfig();
+        $configured = $base->withDetectMoves()->withCssClasses(moveClass: 'moved');
+
+        self::assertFalse($base->detectMoves);
+        self::assertSame('diffmove', $base->moveClass);
+        self::assertTrue($configured->detectMoves);
+        self::assertSame('moved', $configured->moveClass);
+        self::assertFalse($configured->withDetectMoves(false)->detectMoves);
+    }
+
     public function testNegativeRepeatingWordsAccuracyThrowsException(): void
     {
         $this->expectException(\InvalidArgumentException::class);

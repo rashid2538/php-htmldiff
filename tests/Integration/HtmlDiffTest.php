@@ -397,14 +397,50 @@ final class HtmlDiffTest extends TestCase
         );
     }
 
+    public function testDetectMovesLinksDeletedAndInsertedCopies(): void
+    {
+        $old = 'One two three four. Five six seven eight.';
+        $new = 'Five six seven eight. One two three four.';
+        $config = (new HtmlDiffConfig())->withDetectMoves();
+
+        self::assertSame(
+            '<ins class="diffins diffmove" data-move="1">Five six seven eight. </ins>One two three four.'
+            . '<del class="diffdel diffmove" data-move="1"> Five six seven eight.</del>',
+            HtmlDiff::create($old, $new, $config)->build(),
+        );
+
+        // Off by default, and short fragments are never treated as moves.
+        self::assertStringNotContainsString('diffmove', HtmlDiff::create($old, $new)->build());
+        self::assertStringNotContainsString('diffmove', HtmlDiff::create('<p>x</p><p>the end</p>', '<p>the end</p><p>x</p>', $config)->build());
+    }
+
+    public function testDetectMovesPairsEachCopyOnceWithItsOwnId(): void
+    {
+        $config = (new HtmlDiffConfig())->withDetectMoves()->withCssClasses(moveClass: 'moved');
+        $result = HtmlDiff::create(
+            '<p>Apples are crisp and red.</p><p>This long first section stays exactly where it is.</p>'
+            . '<p>Oranges taste sweet today.</p><p>This long second section also stays where it is.</p>',
+            '<p>This long first section stays exactly where it is.</p><p>Apples are crisp and red.</p>'
+            . '<p>This long second section also stays where it is.</p><p>Oranges taste sweet today.</p>',
+            $config,
+        )->build();
+
+        self::assertSame(2, substr_count($result, 'data-move="1"'));
+        self::assertSame(2, substr_count($result, 'data-move="2"'));
+        self::assertStringContainsString('class="diffdel moved"', $result);
+        self::assertStringContainsString('class="diffins moved"', $result);
+        self::assertTrue(self::isWellNested($result), $result);
+    }
+
     public function testRandomStructuralDiffsAreWellNestedAndKeepNewText(): void
     {
         mt_srand(20261220);
+        $detectMoves = (new HtmlDiffConfig())->withDetectMoves();
 
         for ($i = 0; $i < 300; $i++) {
             $old = self::randomHtml();
             $new = mt_rand(0, 1) === 1 ? self::randomHtml() : self::mutate($old);
-            $result = HtmlDiff::create($old, $new)->build();
+            $result = HtmlDiff::create($old, $new, $i % 2 === 0 ? 'UTF-8' : $detectMoves)->build();
 
             self::assertTrue(self::isWellNested($result), "Misnested output for {$old} -> {$new}: {$result}");
 
