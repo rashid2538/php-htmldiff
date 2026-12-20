@@ -432,6 +432,19 @@ final class HtmlDiffTest extends TestCase
         self::assertTrue(self::isWellNested($result), $result);
     }
 
+    public function testLegacyFallbackLoaderRequiresEverySourceFile(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $loader = (string) file_get_contents($root . '/HtmlDiff.php');
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/src', \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($files as $file) {
+            self::assertInstanceOf(\SplFileInfo::class, $file);
+            $relative = substr($file->getPathname(), strlen($root));
+            self::assertStringContainsString("__DIR__ . '{$relative}'", $loader, "{$relative} is missing from the no-Composer loader in HtmlDiff.php");
+        }
+    }
+
     public function testRandomStructuralDiffsAreWellNestedAndKeepNewText(): void
     {
         mt_srand(20261220);
